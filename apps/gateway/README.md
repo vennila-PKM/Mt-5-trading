@@ -1,0 +1,93 @@
+# Gateway
+
+Connects the mobile app to MT5 trading accounts through MetaQuotes' official
+[`MetaTrader5`](https://pypi.org/project/MetaTrader5/) Python package, which drives an MT5
+terminal installed on the same Windows machine.
+
+```
+mobile app ──HTTPS / WebSocket──▶ gateway (FastAPI) ──MetaTrader5 package──▶ terminal64.exe ──▶ broker trade server
+```
+
+## Requirements
+
+- Windows, with the MT5 terminal installed (from metaquotes.net or your broker).
+- Python 3.11+.
+- In the terminal: log in to the trading account and, to place orders, switch on **Algo Trading**
+  (toolbar button). Without it the trade server refuses orders sent by the gateway (retcode 10027).
+
+## Setup
+
+```powershell
+cd apps/gateway
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+copy .env.example .env      # then set GATEWAY_API_TOKEN (see the comment in the file)
+.venv\Scripts\python -m gateway
+```
+
+The API listens on `127.0.0.1:8000` by default. Interactive docs: `http://127.0.0.1:8000/docs`.
+
+## API
+
+Every route except `GET /health` needs `Authorization: Bearer <GATEWAY_API_TOKEN>`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/status` | terminal connection and current account |
+| POST | `/session/login` | log the terminal into an account `{login, password, server}` (password is passed through, not stored) |
+| GET | `/account` | balance, equity, margin, free margin, margin level, leverage, currency |
+| GET | `/symbols?group=` | symbol list (MT5 group filter, e.g. `*USD*`) |
+| GET | `/symbols/{name}` | full symbol properties plus `spec`, shaped like `SymbolSpec` in `packages/trading-core` |
+| PUT / DELETE | `/symbols/{name}/watch` | add to / remove from Market Watch |
+| GET | `/symbols/{name}/tick` | latest bid / ask |
+| GET | `/symbols/{name}/rates?timeframe=H1&count=500&start=0` | bars, any of the 21 MT5 timeframes |
+| GET | `/symbols/{name}/book` | market depth (empty if the broker does not publish it) |
+| GET | `/positions`, `/orders` | open positions, pending orders |
+| POST | `/orders/check` | margin and validity of an order from the trade server, without placing it |
+| POST | `/orders` | place a market or pending order |
+| PATCH / DELETE | `/orders/{ticket}` | modify / cancel a pending order |
+| PATCH | `/positions/{ticket}` | set stop loss / take profit |
+| POST | `/positions/{ticket}/close` | close in full, or in part with `{volume}` |
+| GET | `/history/deals`, `/history/orders` | `?from=&to=` (ISO dates, UTC; default last 30 days) |
+| WS | `/stream` | live ticks, account and positions (protocol in `api.py`) |
+
+**Times.** Like MT5 itself, every `time` / `time_msc` field is the trade server's local time written
+as a Unix timestamp (MetaQuotes-Demo runs 2 hours ahead of UTC). `/status` returns
+`server_time_offset_s` (server clock minus UTC); subtract it to get UTC. The `from` / `to`
+parameters of the history routes are taken as UTC and converted by the gateway.
+
+Errors keep the terminal's and trade server's own codes:
+
+| HTTP | Body `error` | Meaning |
+|---|---|---|
+| 400 | `login_failed` | wrong account login, password or server |
+| 400 | `invalid_order` | malformed request, caught before reaching the server |
+| 404 | `not_found` | unknown symbol, position or order |
+| 422 | `trade_rejected` | `stage` is `check` (terminal pre-check) or `send` (trade server); `retcode` and `comment` are MT5's |
+| 502 | `terminal` | terminal not reachable or other terminal error, with MT5's `code` |
+
+Every order is pre-checked with `order_check` and then sent with `order_send`. Only the trade
+server's success codes (10008 placed, 10009 done, 10010 partially done) count as success.
+
+## Tests
+
+```powershell
+.venv\Scripts\python -m pytest                       # unit tests (stand-in MT5 module, any OS)
+$env:MT5_LIVE_TEST="1"; .venv\Scripts\python -m pytest tests/test_live_terminal.py
+$env:MT5_LIVE_TRADE="1"                              # additionally place / modify / close demo orders
+```
+
+Live tests use whatever account the terminal is logged into (or `MT5_TEST_LOGIN` /
+`MT5_TEST_PASSWORD` / `MT5_TEST_SERVER`), and stop immediately if it is not a **demo** account.
+
+## Limits of this approach
+
+- One terminal process serves one account at a time; `/session/login` switches it. Serving many
+  users at once needs one terminal + gateway worker per account (not built yet).
+- The package has no push API: the stream polls the terminal every 250 ms.
+- Not exposed by the package: news, internal mail, MetaQuotes ID push notifications.
+- The server-time offset is measured from the newest Market Watch tick. Until one fresh tick has
+  been seen (e.g. gateway started while markets are closed) it is unknown and history ranges are
+  not shifted.
+- Package 5.0.6231 takes trade requests only as keyword arguments (`order_check(**request)`),
+  unlike MetaQuotes' published examples. See the comment in `terminal.py`.

@@ -9,8 +9,8 @@ jobs:
   js:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -22,3 +22,17 @@ jobs:
         run: npx expo export --platform android --output-dir ../../dist/mobile-android
         env:
           CI: 1
+
+  gateway:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/gateway
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      # MetaTrader5 is Windows-only and is skipped here; unit tests use a stand-in module.
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
