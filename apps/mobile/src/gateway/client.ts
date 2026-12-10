@@ -1,3 +1,5 @@
+import type { HistoryDeal, HistoryOrder } from '@mt5/trading-core';
+
 import type {
   Account,
   GatewayErrorBody,
@@ -53,6 +55,10 @@ function describe(status: number, body: GatewayErrorBody | null): string {
       return body.message ?? 'Invalid order.';
   }
   return `Gateway error (HTTP ${status}).`;
+}
+
+function rangeQuery(from: Date, to: Date): string {
+  return `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`;
 }
 
 export function normalizeBaseUrl(url: string): string {
@@ -174,6 +180,16 @@ export class GatewayClient {
 
   cancelOrder(ticket: number): Promise<TradeResult> {
     return this.request('DELETE', `/orders/${ticket}`);
+  }
+
+  /** Deals in a period. The gateway moves the range onto the trade server's clock. */
+  historyDeals(from: Date, to: Date): Promise<HistoryDeal[]> {
+    return this.request('GET', `/history/deals?${rangeQuery(from, to)}`);
+  }
+
+  /** Orders that left the pending state (filled, cancelled, expired, rejected) in a period. */
+  historyOrders(from: Date, to: Date): Promise<HistoryOrder[]> {
+    return this.request('GET', `/history/orders?${rangeQuery(from, to)}`);
   }
 
   streamUrl(): string {

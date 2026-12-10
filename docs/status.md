@@ -7,14 +7,14 @@ demo account) but the app screen is not built · **not started** = screen shows 
 |---|---|---|---|
 | Monorepo, CI | n/a | done | typecheck, unit tests, Android bundle, gateway tests |
 | App shell: tabs, light/dark theme | n/a | done | follows system theme |
-| trading-core maths | n/a | done | 58 unit tests (incl. price formatting and order-form validation) |
+| trading-core maths | n/a | done | 72 unit tests (incl. price formatting, order-form validation and history) |
 | Gateway connection screen | n/a | done | URL + access token in the device's secure storage, checked against `/status` before saving |
 | Accounts: login, switching, balance / equity / margin | done | done | one account per terminal at a time; password never stored, only login / server / name of known accounts |
 | Server selection | partial | not started | server typed by name; no broker directory search (see limitations) |
 | Quotes: symbols, search, add / remove, details, live bid / ask | done | done | search runs on the gateway (the demo broker lists 13,000+ symbols); stream polls every 250 ms |
 | Charts: bars for all 21 timeframes | API ready | not started | chart rendering library to be chosen |
 | Trade: market + pending orders, SL/TP, modify, close, partial close | done | done | positions and pending orders stream live; margin check from the terminal before sending; every action confirmed. Tested in the app on the demo account: market buy, SL/TP, partial + full close, buy limit place / modify / cancel. See limitations for what is not covered |
-| History: deals, orders, deposits / withdrawals, date filter | API ready | not started | balance operations are deals of type 2 (DEAL_TYPE_BALANCE); ranges shifted onto the trade-server clock |
+| History: positions, orders, deals, deposits / withdrawals, date and symbol filter | done | done | closed positions rebuilt from their deals; period results (deposits, withdrawals, profit, swap, commission, balance change); today / 7 / 30 / 90 days or a custom range; times on the trade-server clock |
 | Market depth | API ready | not started | only where the broker publishes depth |
 | News, mail messages, MetaQuotes ID push | not possible | n/a | not exposed by the package |
 | Alerts / notifications (own) | not started | not started | |

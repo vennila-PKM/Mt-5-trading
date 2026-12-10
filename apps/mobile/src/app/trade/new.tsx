@@ -22,7 +22,7 @@ import {
 import { accountModeLabel } from '@/components/AccountCard';
 import { PriceText } from '@/components/PriceText';
 import { NumberStepper, TradeButton, TradingBlockedNote } from '@/components/trade';
-import { Card, EmptyState, ErrorText, KeyValue, ListRow, Note, SectionHeader } from '@/components/ui';
+import { Card, Chip, EmptyState, ErrorText, KeyValue, ListRow, Note, SectionHeader } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
 import { useSymbolDetails, useTradingPermission } from '@/gateway/hooks';
@@ -286,20 +286,9 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
       ) : null}
 
       <View style={styles.kinds}>
-        {KINDS.map(({ kind: k, label }) => {
-          const selected = k === kind;
-          return (
-            <Pressable
-              key={k}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              onPress={() => chooseKind(k)}
-              style={[styles.chip, { borderColor: selected ? c.accent : c.border, backgroundColor: selected ? c.accent : 'transparent' }]}
-            >
-              <Text style={[styles.chipText, { color: selected ? '#FFFFFF' : c.text }]}>{label}</Text>
-            </Pressable>
-          );
-        })}
+        {KINDS.map(({ kind: k, label }) => (
+          <Chip key={k} label={label} selected={k === kind} onPress={() => chooseKind(k)} />
+        ))}
       </View>
 
       <View style={styles.prices}>
@@ -445,8 +434,6 @@ const styles = StyleSheet.create({
   center: { textAlign: 'center' },
   form: { gap: 12, paddingTop: 4 },
   kinds: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 8 },
-  chip: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
-  chipText: { fontSize: 14 },
   prices: { flexDirection: 'row', paddingHorizontal: 16, paddingTop: 8 },
   priceBox: { flex: 1, gap: 2 },
   right: { alignItems: 'flex-end' },

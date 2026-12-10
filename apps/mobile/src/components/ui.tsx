@@ -122,6 +122,44 @@ export function Badge({ label, tone = 'neutral' }: { label: string; tone?: 'neut
   );
 }
 
+/** A selectable pill, for filters and order types. */
+export function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  const c = usePalette();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[styles.chip, { borderColor: selected ? c.accent : c.border, backgroundColor: selected ? c.accent : 'transparent' }]}
+    >
+      <Text style={[styles.chipText, { color: selected ? '#FFFFFF' : c.text }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Equal-width tabs inside a screen, e.g. Positions / Orders / Deals. */
+export function Segmented<T extends string>({ options, value, onChange }: { options: { id: T; label: string }[]; value: T; onChange: (id: T) => void }) {
+  const c = usePalette();
+  return (
+    <View style={[styles.segmented, { borderColor: c.border, backgroundColor: c.surface }]}>
+      {options.map((o) => {
+        const selected = o.id === value;
+        return (
+          <Pressable
+            key={o.id}
+            accessibilityRole="tab"
+            accessibilityState={{ selected }}
+            onPress={() => onChange(o.id)}
+            style={[styles.segment, selected ? { backgroundColor: c.accent } : null]}
+          >
+            <Text style={[styles.segmentText, { color: selected ? '#FFFFFF' : c.text }]}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export function EmptyState({ title, message, action }: { title: string; message: string; action?: ReactNode }) {
   const c = usePalette();
   return (
@@ -154,6 +192,11 @@ const styles = StyleSheet.create({
   badge: { borderWidth: 1, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 1, alignSelf: 'flex-start' },
   badgeText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.4 },
   empty: { padding: 32, gap: 10, alignItems: 'center' },
+  chip: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
+  chipText: { fontSize: 14 },
+  segmented: { flexDirection: 'row', borderWidth: 1, borderRadius: 8, padding: 2, marginHorizontal: 16 },
+  segment: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 6 },
+  segmentText: { fontSize: 14, fontWeight: '600' },
   emptyTitle: { fontSize: 18, fontWeight: '600' },
   emptyMessage: { fontSize: 14, textAlign: 'center', lineHeight: 20 },
 });
