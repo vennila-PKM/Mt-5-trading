@@ -1,36 +1,324 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { TIMEFRAMES } from '@mt5/trading-core';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import {
+  applyTick,
+  formatPrice,
+  isTimeframeId,
+  mergeBars,
+  ORDER_TYPE_LABELS,
+  orderTypeFromMt5,
+  positionSide,
+  TIMEFRAMES,
+  type ChartBar,
+  type TimeframeId,
+  type Viewport,
+} from '@mt5/trading-core';
 
-import { NotImplemented } from '@/components/NotImplemented';
+import { PriceChart, type ChartLevel, type ChartType } from '@/components/PriceChart';
+import { Button, Chip, EmptyState, ErrorText, ListRow } from '@/components/ui';
+import { errorMessage } from '@/gateway/client';
+import { useGateway } from '@/gateway/GatewayProvider';
+import { useSymbolDetails } from '@/gateway/hooks';
+import { loadChartPrefs, saveChartPrefs, type ChartPrefs } from '@/gateway/storage';
+import { useQuote } from '@/gateway/ticks';
+import { usePendingOrders, usePositions } from '@/gateway/trade';
+import type { WatchedSymbol } from '@/gateway/types';
 import { usePalette } from '@/theme/colors';
 
+const CHART_TYPES: { id: ChartType; label: string }[] = [
+  { id: 'candles', label: 'Candles' },
+  { id: 'bars', label: 'Bars' },
+  { id: 'line', label: 'Line' },
+];
+const FIRST_PAGE = 300;
+const PAGE = 500;
+const MAX_BARS = 5000;
+/** At most one "fetch the newest bars" request per this many ms, whatever the tick rate. */
+const REFRESH_GAP_MS = 2000;
+
+function isChartType(value: unknown): value is ChartType {
+  return CHART_TYPES.some((t) => t.id === value);
+}
+
 export default function ChartScreen() {
+  const params = useLocalSearchParams<{ symbol?: string }>();
   const c = usePalette();
+  const { ready, config, client } = useGateway();
+  const [prefs, setPrefs] = useState<ChartPrefs | null>(null);
+  const [watched, setWatched] = useState<WatchedSymbol[] | null>(null);
+  const [timeframeChoice, setTimeframe] = useState<TimeframeId | null>(null);
+  const [typeChoice, setType] = useState<ChartType | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const tfRow = useRef<ScrollViewInstance>(null);
+  const tfScrolled = useRef(false);
+
+  useEffect(() => {
+    loadChartPrefs()
+      .then(setPrefs)
+      .catch(() => setPrefs({}));
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      client
+        ?.watchedSymbols()
+        .then((list) => {
+          setWatched(list);
+          setError(null);
+        })
+        .catch((err) => setError(errorMessage(err)));
+    }, [client]),
+  );
+
+  // The symbol comes from the route (Quotes → Chart, or the picker), else the last one shown.
+  const symbol = params.symbol ?? prefs?.symbol ?? watched?.[0]?.name;
+  const timeframe: TimeframeId = timeframeChoice ?? (prefs?.timeframe && isTimeframeId(prefs.timeframe) ? prefs.timeframe : 'H1');
+  const type: ChartType = typeChoice ?? (isChartType(prefs?.type) ? prefs.type : 'candles');
+
+  useEffect(() => {
+    if (prefs && symbol) saveChartPrefs({ symbol, timeframe, type }).catch(() => undefined);
+  }, [prefs, symbol, timeframe, type]);
+
+  if (!ready) return null;
+  if (!config) {
+    return (
+      <EmptyState
+        title="Not connected"
+        message="Connect to your gateway to see charts."
+        action={<Button title="Connect to gateway" onPress={() => router.push('/gateway')} />}
+      />
+    );
+  }
+  if (!prefs) return <ActivityIndicator style={styles.loading} />;
+
+  const nextType = () => {
+    const i = CHART_TYPES.findIndex((t) => t.id === type);
+    setType(CHART_TYPES[(i + 1) % CHART_TYPES.length]!.id);
+  };
+
   return (
-    <NotImplemented
-      title="Chart"
-      blockedBy="the trading gateway (integration route not chosen yet)"
-      planned={[
-        'Candlestick, bar and line charts',
-        'Pinch zoom, scroll and crosshair',
-        'Indicators and chart settings',
-        'Placing and modifying orders from the chart',
-      ]}
-    >
-      <Text style={[styles.section, { color: c.text }]}>Timeframes ({TIMEFRAMES.length})</Text>
-      <View style={styles.row}>
-        {TIMEFRAMES.map((tf) => (
-          <Text key={tf.id} style={[styles.chip, { color: c.textMuted, borderColor: c.border }]}>
-            {tf.id}
-          </Text>
-        ))}
+    <View style={styles.flex}>
+      <View style={[styles.toolbar, { borderBottomColor: c.border }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Choose symbol" onPress={() => setPickerOpen((o) => !o)} style={styles.symbolButton}>
+          <Text style={[styles.symbol, { color: c.text }]}>{symbol ?? 'No symbol'}</Text>
+          <Ionicons name={pickerOpen ? 'chevron-up' : 'chevron-down'} size={18} color={c.textMuted} />
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Chart type ${type}`} onPress={nextType} hitSlop={8} style={[styles.typeButton, { borderColor: c.border }]}>
+          <Text style={[styles.typeText, { color: c.text }]}>{CHART_TYPES.find((t) => t.id === type)!.label}</Text>
+        </Pressable>
+        {symbol ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="New order"
+            hitSlop={8}
+            onPress={() => router.push({ pathname: '/trade/new', params: { symbol } })}
+          >
+            <Ionicons name="add-circle-outline" size={26} color={c.accent} />
+          </Pressable>
+        ) : null}
       </View>
-    </NotImplemented>
+      <ScrollView ref={tfRow} horizontal showsHorizontalScrollIndicator={false} style={styles.tfRow} contentContainerStyle={styles.tfChips}>
+        {TIMEFRAMES.map((tf) => (
+          <View
+            key={tf.id}
+            onLayout={(e) => {
+              // Bring the saved timeframe into view once, when the row is first laid out.
+              if (tf.id !== timeframe || tfScrolled.current) return;
+              tfScrolled.current = true;
+              tfRow.current?.scrollTo({ x: Math.max(0, e.nativeEvent.layout.x - 60), animated: false });
+            }}
+          >
+            <Chip label={tf.id} selected={tf.id === timeframe} onPress={() => setTimeframe(tf.id)} />
+          </View>
+        ))}
+      </ScrollView>
+      <ErrorText message={error} />
+      {pickerOpen ? (
+        <ScrollView style={styles.flex}>
+          {watched?.map((s) => (
+            <ListRow
+              key={s.name}
+              title={s.name}
+              subtitle={s.description}
+              onPress={() => {
+                router.setParams({ symbol: s.name });
+                setPickerOpen(false);
+              }}
+              right={s.name === symbol ? <Ionicons name="checkmark" size={20} color={c.accent} /> : undefined}
+            />
+          ))}
+        </ScrollView>
+      ) : symbol ? (
+        <SymbolChart key={`${symbol}|${timeframe}`} symbol={symbol} timeframe={timeframe} type={type} />
+      ) : watched ? (
+        <EmptyState title="No symbols" message="Add a symbol to Market Watch from the Quotes tab." />
+      ) : (
+        <ActivityIndicator style={styles.loading} />
+      )}
+    </View>
+  );
+}
+
+/** Bars of one symbol and timeframe, kept live from the tick stream. */
+function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: TimeframeId; type: ChartType }) {
+  const c = usePalette();
+  const { client, quotes, trade, addStreamSymbol } = useGateway();
+  const { symbol: details } = useSymbolDetails(symbol);
+  const quote = useQuote(quotes, symbol);
+  const positions = usePositions(trade);
+  const orders = usePendingOrders(trade);
+  const [bars, setBars] = useState<ChartBar[] | null>(null);
+  const [viewport, setViewport] = useState<Viewport>({ spacing: 8, offset: 0 });
+  const [error, setError] = useState<string | null>(null);
+  const barsRef = useRef<ChartBar[]>([]);
+  const busy = useRef({ older: false, newest: false, exhausted: false, lastRefresh: 0 });
+
+  const show = useCallback((next: ChartBar[]) => {
+    barsRef.current = next;
+    setBars(next);
+  }, []);
+
+  useEffect(() => addStreamSymbol(symbol), [symbol, addStreamSymbol]);
+
+  useEffect(() => {
+    if (!client) return;
+    let active = true;
+    client
+      .rates(symbol, timeframe, FIRST_PAGE)
+      .then((list) => active && show(list))
+      .catch((err) => active && setError(errorMessage(err)));
+    return () => {
+      active = false;
+    };
+  }, [client, symbol, timeframe, show]);
+
+  // Each tick moves the newest bar; a tick past it fetches the bars the server has opened since.
+  useEffect(
+    () =>
+      quotes.subscribe(symbol, () => {
+        const q = quotes.get(symbol);
+        if (!q || barsRef.current.length === 0) return;
+        const result = applyTick(barsRef.current, q.bid, q.time, timeframe);
+        if (result.changed) show(result.bars);
+        const state = busy.current;
+        if (result.needsRefresh && client && !state.newest && Date.now() - state.lastRefresh > REFRESH_GAP_MS) {
+          state.newest = true;
+          state.lastRefresh = Date.now();
+          client
+            .rates(symbol, timeframe, 3)
+            .then((newest) => show(mergeBars(barsRef.current, newest)))
+            .catch(() => undefined)
+            .finally(() => {
+              state.newest = false;
+            });
+        }
+      }),
+    [quotes, symbol, timeframe, client, show],
+  );
+
+  const loadOlder = useCallback(() => {
+    const state = busy.current;
+    const have = barsRef.current.length;
+    if (!client || state.older || state.exhausted || have === 0) return;
+    if (have >= MAX_BARS) {
+      state.exhausted = true;
+      return;
+    }
+    state.older = true;
+    client
+      .rates(symbol, timeframe, PAGE, have)
+      .then((older) => {
+        const merged = mergeBars(older, barsRef.current);
+        if (merged.length === have) state.exhausted = true;
+        show(merged);
+      })
+      .catch(() => {
+        // The server has no older bars (or refused): stop asking.
+        state.exhausted = true;
+      })
+      .finally(() => {
+        state.older = false;
+      });
+  }, [client, symbol, timeframe, show]);
+
+  const levels = useMemo<ChartLevel[]>(() => {
+    const out: ChartLevel[] = [];
+    for (const p of positions ?? []) {
+      if (p.symbol !== symbol) continue;
+      const side = positionSide(p.type);
+      out.push({ key: `p${p.ticket}`, price: p.price_open, color: side === 'buy' ? c.up : c.down, label: `${side} ${p.volume}` });
+      if (p.sl) out.push({ key: `s${p.ticket}`, price: p.sl, color: c.down, label: 'SL' });
+      if (p.tp) out.push({ key: `t${p.ticket}`, price: p.tp, color: c.up, label: 'TP' });
+    }
+    for (const o of orders ?? []) {
+      if (o.symbol !== symbol) continue;
+      const t = orderTypeFromMt5(o.type);
+      out.push({ key: `o${o.ticket}`, price: o.price_open, color: c.warning, label: `${t ? ORDER_TYPE_LABELS[t].toLowerCase() : 'order'} ${o.volume_current}` });
+    }
+    return out;
+  }, [positions, orders, symbol, c]);
+
+  const digits = details?.digits;
+
+  return (
+    <View style={styles.flex}>
+      <View style={styles.quoteLine}>
+        <Text style={[styles.description, { color: c.textMuted }]} numberOfLines={1}>
+          {details?.description ?? ''} · {timeframe}
+        </Text>
+        {quote && digits !== undefined ? (
+          <Text style={[styles.prices, { color: c.text }]}>
+            <Text style={{ color: c.down }}>{formatPrice(quote.bid, digits)}</Text>
+            {'  '}
+            <Text style={{ color: c.up }}>{formatPrice(quote.ask, digits)}</Text>
+          </Text>
+        ) : null}
+      </View>
+      <ErrorText message={error} />
+      {bars && digits !== undefined ? (
+        bars.length > 0 ? (
+          <PriceChart
+            bars={bars}
+            digits={digits}
+            timeframe={timeframe}
+            type={type}
+            viewport={viewport}
+            onViewportChange={setViewport}
+            bid={quote?.bid}
+            levels={levels}
+            onNearStart={loadOlder}
+          />
+        ) : (
+          <EmptyState title="No bars" message="The trade server has no price history for this symbol and timeframe." />
+        )
+      ) : error ? null : (
+        <ActivityIndicator style={styles.loading} />
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  section: { fontSize: 15, fontWeight: '600', marginTop: 16 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
-  chip: { borderWidth: 1, borderRadius: 4, paddingHorizontal: 8, paddingVertical: 3, fontSize: 13 },
+  flex: { flex: 1 },
+  loading: { marginTop: 32 },
+  toolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  symbolButton: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  symbol: { fontSize: 18, fontWeight: '700' },
+  typeButton: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4 },
+  typeText: { fontSize: 14 },
+  tfRow: { flexGrow: 0 },
+  tfChips: { gap: 6, paddingHorizontal: 12, paddingVertical: 8 },
+  quoteLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingBottom: 4 },
+  description: { flex: 1, fontSize: 13 },
+  prices: { fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
 });

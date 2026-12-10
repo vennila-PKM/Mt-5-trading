@@ -1,4 +1,4 @@
-import type { HistoryDeal, HistoryOrder } from '@mt5/trading-core';
+import type { ChartBar, HistoryDeal, HistoryOrder, TimeframeId } from '@mt5/trading-core';
 
 import type {
   Account,
@@ -180,6 +180,14 @@ export class GatewayClient {
 
   cancelOrder(ticket: number): Promise<TradeResult> {
     return this.request('DELETE', `/orders/${ticket}`);
+  }
+
+  /**
+   * Bars of a symbol, oldest first. `start` counts bars back from the newest (0 = up to the
+   * current bar), so older pages are fetched with start = bars already loaded.
+   */
+  rates(name: string, timeframe: TimeframeId, count: number, start = 0): Promise<ChartBar[]> {
+    return this.request('GET', `/symbols/${encodeURIComponent(name)}/rates?timeframe=${timeframe}&count=${count}&start=${start}`);
   }
 
   /** Deals in a period. The gateway moves the range onto the trade server's clock. */
