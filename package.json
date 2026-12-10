@@ -1,0 +1,20 @@
+{
+  "name": "mt5-trading",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "mobile": "npm run start --workspace @mt5/mobile",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "overrides": {
+    "react": "19.3.0",
+    "react-native": "0.88.2"
+  }
+}
