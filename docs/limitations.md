@@ -35,6 +35,14 @@
 - **Validation in the app is advisory.** The form warns about volume, price side and stops level,
   but the trade server decides; its rejection message is shown as-is with a hint for common codes.
 
+## History
+
+- **Closed positions are rebuilt from deals**, as the terminal does. A position opened before the
+  chosen period shows without its open time and price; widen the period to see them. On netting
+  accounts a reversal (in/out deal) is counted as a close, so such positions are approximate.
+- **Periods** are counted on the phone's clock (today since local midnight, or the last 7 / 30 / 90
+  days); the gateway moves the range onto the trade server's clock. Times shown are server time.
+
 ## Development environment
 
 - **Windows Smart App Control** is on for the main development PC and blocks some downloaded

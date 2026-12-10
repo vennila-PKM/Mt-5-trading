@@ -5,6 +5,7 @@
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
     "@mt5/trading-core": "0.1.0",
+    "@react-native-community/datetimepicker": "9.2.1",
     "expo": "~58.1.2",
     "expo-constants": "~58.0.16",
     "expo-linking": "~58.0.17",
