@@ -4,24 +4,25 @@
 
 ```
  ┌──────────────────────┐   HTTPS (REST)    ┌────────────────────────┐   official API   ┌──────────────┐
- │ apps/mobile          │ ────────────────▶ │ apps/gateway (planned) │ ───────────────▶ │ MT5 trading  │
+ │ apps/mobile          │ ────────────────▶ │ apps/gateway (FastAPI) │ ───────────────▶ │ MT5 trading  │
  │ React Native / Expo  │ ◀──────────────── │ auth, sessions, orders │ ◀─────────────── │ server       │
  │                      │   WebSocket       │ quotes stream, history │                  │ (broker)     │
  └─────────┬────────────┘   (quotes, P/L)   └────────────────────────┘                  └──────────────┘
            │ imports
  ┌─────────▼────────────┐
- │ packages/trading-core│  pure TS, no I/O, shared by app and (if TypeScript) gateway
+ │ packages/trading-core│  pure TS, no I/O, used by the app
  └──────────────────────┘
 ```
 
 - **Mobile app** (`apps/mobile`): all UI. Never talks to an MT5 server directly, because there is no
   public client protocol for that. It authenticates to the gateway and holds only a session token
   (in secure storage), never the broker password after the account is linked.
-- **Gateway** (`apps/gateway`, not built yet): the only component that touches MT5. Its
-  implementation depends on the integration route (see [decisions.md](decisions.md)).
-  Responsibilities: link and switch trading accounts, stream quotes and account state, validate
-  and send orders, and read history. Every order goes to the trade server; the gateway never
-  fakes a fill and passes the server's result codes through to the app.
+- **Gateway** (`apps/gateway`, Python): the only component that touches MT5. It drives an MT5
+  terminal on the same Windows machine through MetaQuotes' official `MetaTrader5` package.
+  Responsibilities: log in and switch trading accounts, stream quotes and account state, validate
+  and send orders, and read history. Every order is pre-checked (`order_check`) and then sent
+  (`order_send`) to the trade server; the gateway never fakes a fill and passes MT5's result codes
+  through to the app. API reference: [apps/gateway/README.md](../apps/gateway/README.md).
 - **trading-core** (`packages/trading-core`): calculations that must give the same answer
   everywhere: price and volume normalisation, spread, floating profit and margin per MT5
   calculation mode, SL/TP and pending-price checks, the 21 MT5 timeframes. The trade server stays

@@ -10,6 +10,13 @@
 - **News, internal mail and MetaQuotes ID push notifications** are not exposed by the supported
   APIs. Notifications will be the app's own (price and trade alerts); news needs a separate source.
 - **Market depth** works only for symbols whose broker publishes depth data.
+- **One account per terminal.** The package drives one terminal per process, so a gateway process
+  serves one logged-in account at a time. Many simultaneous users need one terminal and gateway
+  worker per account.
+- **Package API quirk.** MetaTrader5 5.0.6231 accepts trade requests only as keyword arguments,
+  unlike MetaQuotes' published examples; found and covered by the live tests.
+- **Server time.** MT5 reports times on the trade server's clock, not UTC. The gateway measures the
+  offset from live ticks; until it has seen one fresh tick, history ranges are not adjusted.
 - **Quote latency.** With the official Python package the gateway has to poll for prices (no push
   callbacks), so updates arrive roughly every 100–250 ms rather than on every tick.
 

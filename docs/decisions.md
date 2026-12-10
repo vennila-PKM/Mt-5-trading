@@ -8,15 +8,14 @@
 | 2026-12-09 | npm workspaces monorepo in this single repository | Requirement: one repository for every component. npm workspaces need no extra tooling. |
 | 2026-12-09 | Unit tests on Node's built-in runner (`node --test`) | No extra dependency. Vitest 5 could not run on the main development PC, where Windows Smart App Control blocks its native binary (see [limitations.md](limitations.md)). |
 | 2026-12-09 | Own app name, icons and colour scheme; screen structure and trading workflows follow MT5 mobile conventions | MetaQuotes' name, logos and artwork are its trademarks and copyrighted assets; app stores reject look-alikes; and exact MT5 look-alike apps are a known vehicle for trading scams. |
+| 2026-12-10 | MT5 integration through the official `MetaTrader5` Python package: `apps/gateway`, a FastAPI service on Windows driving an installed MT5 terminal | Chosen by the project owner. Official and free; real execution and history. Alternatives were a paid third-party terminal API (MetaApi) or a broker-only Manager API. |
+| 2026-12-10 | Development test account: an automatically created **MetaQuotes-Demo** demo account in the terminal on the development PC | Virtual funds only. Live tests refuse to run on non-demo accounts. |
 
 ## Open
 
-1. **MT5 integration route** (blocks the gateway and every live-data screen):
-   - Official `MetaTrader5` Python package driving MT5 terminals on a Windows host (one terminal per linked account).
-   - A third-party hosted terminal API (e.g. MetaApi): paid, not a MetaQuotes product.
-   - MT5 Manager/Server API: available only through a broker partnership.
-2. **App name and branding.** The working name is "Trader".
-3. **Admin panel:** needed or not.
-4. **iOS:** EAS cloud builds need an Apple Developer account for device and store builds.
-5. **Repository visibility:** currently public.
-6. **Licence:** none chosen. The repository has no LICENSE file.
+1. **App name and branding.** The working name is "Trader".
+2. **Admin panel:** needed or not.
+3. **iOS:** EAS cloud builds need an Apple Developer account for device and store builds.
+4. **Repository visibility:** currently public.
+5. **Licence:** none chosen. The repository has no LICENSE file.
+6. **Production hosting of the gateway:** a Windows VPS with one terminal per active account, plus TLS in front of it.

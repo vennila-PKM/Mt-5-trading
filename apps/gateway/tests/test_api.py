@@ -1,0 +1,157 @@
+from datetime import datetime, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from gateway.api import create_app
+from gateway.config import Settings
+from gateway.terminal import Terminal
+
+from .fake_mt5 import FakeMT5, Order, Position
+
+TOKEN = "t" * 40
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+
+@pytest.fixture
+def mt5():
+    return FakeMT5()
+
+
+@pytest.fixture
+def client(mt5):
+    settings = Settings(api_token=TOKEN, quote_interval_s=0.01)
+    # Fixed clock matching the fake tick time, so the server-time offset is a stable 0.
+    app = create_app(Terminal(mt5, clock=lambda: 1_700_000_000.0), settings)
+    with TestClient(app) as c:
+        yield c
+
+
+def test_health_is_open_but_everything_else_needs_the_token(client):
+    assert client.get("/health").json() == {"ok": True}
+    assert client.get("/account").status_code == 401
+    assert client.get("/account", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get("/account", headers=AUTH).status_code == 200
+
+
+def test_login_success_and_failure(client):
+    ok = client.post("/session/login", headers=AUTH, json={"login": 12345, "password": "secret", "server": "Demo-Server"})
+    assert ok.status_code == 200
+    assert ok.json()["login"] == 12345
+    bad = client.post("/session/login", headers=AUTH, json={"login": 12345, "password": "nope", "server": "Demo-Server"})
+    assert bad.status_code == 400
+    assert bad.json()["error"] == "login_failed"
+
+
+def test_symbol_spec_maps_to_trading_core_fields(client):
+    body = client.get("/symbols/EURUSD", headers=AUTH).json()
+    assert body["spec"]["calcMode"] == "forex"
+    assert body["spec"]["contractSize"] == 100000.0
+    assert body["spec"]["volumeStep"] == 0.01
+    assert client.get("/symbols/NOPE", headers=AUTH).status_code == 404
+
+
+def test_rates_are_plain_json(client):
+    bars = client.get("/symbols/EURUSD/rates?timeframe=H1&count=3", headers=AUTH).json()
+    assert len(bars) == 3
+    assert set(bars[0]) >= {"time", "open", "high", "low", "close", "tick_volume"}
+    assert client.get("/symbols/EURUSD/rates?timeframe=H7", headers=AUTH).status_code == 422
+
+
+def test_market_order_is_checked_then_sent(client, mt5):
+    res = client.post("/orders", headers=AUTH, json={"symbol": "EURUSD", "type": "buy", "volume": 0.1, "sl": 1.08})
+    assert res.status_code == 200
+    assert res.json()["retcode"] == mt5.TRADE_RETCODE_DONE
+    assert len(mt5.checked) == 1 and len(mt5.sent) == 1
+    assert mt5.sent[0]["price"] == 1.08462
+
+
+def test_failed_check_never_reaches_the_server(client, mt5):
+    mt5.check_retcode = mt5.TRADE_RETCODE_NO_MONEY
+    res = client.post("/orders", headers=AUTH, json={"symbol": "EURUSD", "type": "buy", "volume": 50})
+    assert res.status_code == 422
+    assert res.json() == {"error": "trade_rejected", "stage": "check", "retcode": 10019, "comment": "No money"}
+    assert mt5.sent == []
+
+
+def test_server_rejection_is_reported_not_hidden(client, mt5):
+    mt5.send_retcode = mt5.TRADE_RETCODE_INVALID_STOPS
+    res = client.post("/orders", headers=AUTH, json={"symbol": "EURUSD", "type": "sell", "volume": 0.1})
+    assert res.status_code == 422
+    assert res.json()["stage"] == "send"
+    assert res.json()["retcode"] == 10016
+
+
+def test_pending_order_without_price_is_a_bad_request(client, mt5):
+    res = client.post("/orders", headers=AUTH, json={"symbol": "EURUSD", "type": "buy_stop", "volume": 0.1})
+    assert res.status_code == 400
+    assert mt5.checked == []
+
+
+def test_order_check_endpoint_returns_margin(client, mt5):
+    res = client.post("/orders/check", headers=AUTH, json={"symbol": "EURUSD", "type": "buy", "volume": 0.1})
+    assert res.status_code == 200
+    assert res.json()["margin"] == 1085.0
+    assert mt5.sent == []
+
+
+def test_position_close_partial_and_modify(client, mt5):
+    mt5.position_list = [Position(42, mt5.POSITION_TYPE_BUY, "EURUSD", 0.5, 1.08, 0.0, 0.0, 3.1)]
+    res = client.post("/positions/42/close", headers=AUTH, json={"volume": 0.2})
+    assert res.status_code == 200
+    assert mt5.sent[-1]["volume"] == 0.2 and mt5.sent[-1]["position"] == 42
+    assert client.post("/positions/42/close", headers=AUTH).status_code == 200
+    assert mt5.sent[-1]["volume"] == 0.5
+    assert client.patch("/positions/42", headers=AUTH, json={"sl": 1.07, "tp": 1.1}).status_code == 200
+    assert mt5.sent[-1]["action"] == mt5.TRADE_ACTION_SLTP
+    assert client.post("/positions/7/close", headers=AUTH).status_code == 404
+
+
+def test_pending_order_modify_and_cancel(client, mt5):
+    mt5.order_list = [Order(99, mt5.ORDER_TYPE_BUY_LIMIT, "EURUSD", 0.1, 1.08, 0.0, 0.0, mt5.ORDER_TIME_GTC, 0)]
+    mt5.send_retcode = mt5.TRADE_RETCODE_DONE
+    assert client.patch("/orders/99", headers=AUTH, json={"price": 1.079}).status_code == 200
+    assert mt5.sent[-1]["action"] == mt5.TRADE_ACTION_MODIFY
+    assert client.delete("/orders/99", headers=AUTH).status_code == 200
+    assert mt5.sent[-1] == {"action": mt5.TRADE_ACTION_REMOVE, "order": 99}
+
+
+def test_history_defaults_to_last_30_days_in_utc(client, mt5):
+    assert client.get("/history/deals", headers=AUTH).status_code == 200
+    start, end = mt5.history_calls[-1]
+    assert start.tzinfo is not None and end.tzinfo is not None
+    assert 29.9 < (end - start).total_seconds() / 86400 < 30.1
+    res = client.get("/history/orders?from=2026-01-01T00:00:00&to=2026-02-01T00:00:00", headers=AUTH)
+    assert res.status_code == 200
+    assert mt5.history_calls[-1][0] == datetime(2026, 1, 1, tzinfo=timezone.utc)
+    assert client.get("/history/deals?from=2026-02-01T00:00:00&to=2026-01-01T00:00:00", headers=AUTH).status_code == 400
+
+
+def test_terminal_errors_map_to_502(client, mt5):
+    mt5.connected = False
+    mt5.fail(-10004, "No IPC connection")
+    res = client.get("/account", headers=AUTH)
+    assert res.status_code == 502
+    assert res.json()["code"] == -10004
+
+
+def test_stream_requires_auth(client):
+    with client.websocket_connect("/stream") as ws:
+        ws.send_json({"type": "auth", "token": "wrong"})
+        with pytest.raises(Exception):
+            ws.receive_json()
+
+
+def test_stream_sends_ticks_and_account(client):
+    with client.websocket_connect("/stream") as ws:
+        ws.send_json({"type": "auth", "token": TOKEN})
+        ws.send_json({"type": "subscribe", "symbols": ["EURUSD"]})
+        seen = set()
+        for _ in range(20):
+            msg = ws.receive_json()
+            seen.add(msg["type"])
+            if msg["type"] == "ticks":
+                assert msg["data"]["EURUSD"]["ask"] == 1.08462
+            if {"ticks", "account", "positions"} <= seen:
+                break
+        assert {"ticks", "account", "positions"} <= seen

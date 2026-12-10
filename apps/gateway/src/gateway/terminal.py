@@ -1,0 +1,316 @@
+"""Thread-safe adapter around the official MetaTrader5 Python package.
+
+The package drives one MT5 terminal per process and is not safe to call from several
+threads at once, so every call goes through one lock. Results are converted to plain
+dicts and lists so they can be returned as JSON.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from typing import Any
+
+from . import trading
+
+# MT5 calculation modes that packages/trading-core implements, keyed by SYMBOL_CALC_MODE_* value.
+CALC_MODES = {
+    0: "forex",
+    1: "futures",
+    2: "cfd",
+    3: "cfd_index",
+    4: "cfd_leverage",
+    5: "forex_no_leverage",
+}
+
+# Trade-server clock offsets are whole multiples of 30 minutes. A tick is "fresh" enough to
+# measure the offset when it lands within this many seconds of such a multiple.
+OFFSET_STEP_S = 1800
+OFFSET_TOLERANCE_S = 300
+OFFSET_RECHECK_S = 60
+
+SYMBOL_LIST_FIELDS =("name", "description", "path", "digits", "visible", "select", "currency_base", "currency_profit")
+
+
+class TerminalError(Exception):
+    """The terminal reported an error (MetaTrader5 ``last_error()``)."""
+
+    def __init__(self, code: int, message: str):
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+
+
+class NotFound(Exception):
+    pass
+
+
+class TradeRejected(Exception):
+    """The trade server, or the terminal's pre-check, refused the request."""
+
+    def __init__(self, retcode: int, comment: str, request: dict[str, Any], stage: str):
+        super().__init__(f"{stage} rejected: {retcode} {comment}")
+        self.retcode = retcode
+        self.comment = comment
+        self.request = request
+        self.stage = stage
+
+
+def plain(value: Any) -> Any:
+    """Convert MetaTrader5 result objects (named tuples, numpy records) into JSON-ready values."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if hasattr(value, "_asdict"):
+        return {k: plain(v) for k, v in value._asdict().items()}
+    dtype = getattr(value, "dtype", None)
+    if dtype is not None and dtype.names:
+        return [{name: plain(row[name].item()) for name in dtype.names} for row in value]
+    if hasattr(value, "item") and callable(value.item):  # numpy scalar
+        return value.item()
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [plain(v) for v in value]
+    return value
+
+
+class Terminal:
+    def __init__(
+        self,
+        mt5: Any,
+        *,
+        path: str | None = None,
+        deviation: int = 20,
+        clock: Callable[[], float] = time.time,
+    ):
+        self.mt5 = mt5
+        self._path = path
+        self._deviation = deviation
+        self._clock = clock
+        self._lock = threading.RLock()
+        self._offset_s: int | None = None
+        self._offset_checked_at = float("-inf")
+
+    # -- plumbing ---------------------------------------------------------------------------
+
+    def _error(self) -> TerminalError:
+        code, message = self.mt5.last_error()
+        return TerminalError(int(code), str(message))
+
+    def _call(self, name: str, *args: Any, **kwargs: Any) -> Any:
+        """Call a MetaTrader5 function; ``None`` means failure and raises TerminalError."""
+        with self._lock:
+            result = getattr(self.mt5, name)(*args, **kwargs)
+            if result is None:
+                raise self._error()
+            return result
+
+    def _find(self, name: str, *args: Any, what: str, **kwargs: Any) -> Any:
+        """Like _call, but an empty or missing result means "not found"."""
+        with self._lock:
+            result = getattr(self.mt5, name)(*args, **kwargs)
+        if not result:
+            raise NotFound(what)
+        return result
+
+    # -- connection -------------------------------------------------------------------------
+
+    def start(self) -> None:
+        kwargs = {"path": self._path} if self._path else {}
+        with self._lock:
+            if not self.mt5.initialize(**kwargs):
+                raise self._error()
+
+    def stop(self) -> None:
+        with self._lock:
+            self.mt5.shutdown()
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            info = self.mt5.terminal_info()
+            account = self.mt5.account_info()
+        return {
+            "terminal": plain(info),
+            "connected": bool(info and info.connected),
+            "account": plain(account),
+            "server_time_offset_s": self.server_offset_s(),
+        }
+
+    def server_offset_s(self) -> int | None:
+        """Trade-server clock minus UTC, in seconds.
+
+        MT5 stamps ticks, bars, deals and orders in the trade server's local time, written as
+        if it were a Unix timestamp (MetaQuotes-Demo runs 2 hours ahead of UTC, for example).
+        Measured from the newest Market Watch tick; while markets are closed and ticks are stale
+        the last good value is kept. None until it has been measured once.
+        """
+        now = self._clock()
+        if now - self._offset_checked_at < OFFSET_RECHECK_S and self._offset_s is not None:
+            return self._offset_s
+        with self._lock:
+            symbols = self.mt5.symbols_get() or ()
+            newest = 0
+            for s in symbols:
+                if getattr(s, "visible", False):
+                    tick = self.mt5.symbol_info_tick(s.name)
+                    if tick is not None and tick.time > newest:
+                        newest = tick.time
+        self._offset_checked_at = now
+        if newest:
+            diff = newest - now
+            offset = round(diff / OFFSET_STEP_S) * OFFSET_STEP_S
+            if abs(diff - offset) <= OFFSET_TOLERANCE_S:
+                self._offset_s = int(offset)
+        return self._offset_s
+
+    def _to_server_time(self, value: datetime) -> datetime:
+        return value + timedelta(seconds=self.server_offset_s() or 0)
+
+    def login(self, login: int, password: str, server: str, timeout_ms: int = 60_000) -> dict[str, Any]:
+        """Log the terminal into a trading account. The password is passed through, never stored."""
+        with self._lock:
+            ok = self.mt5.login(login, password=password, server=server, timeout=timeout_ms)
+            if not ok:
+                raise self._error()
+            return plain(self.mt5.account_info())
+
+    def account(self) -> dict[str, Any]:
+        return plain(self._call("account_info"))
+
+    # -- market data ------------------------------------------------------------------------
+
+    def symbols(self, group: str | None = None) -> list[dict[str, Any]]:
+        result = self._call("symbols_get", group=group) if group else self._call("symbols_get")
+        return [{f: getattr(s, f, None) for f in SYMBOL_LIST_FIELDS} for s in result]
+
+    def symbol(self, name: str) -> dict[str, Any]:
+        info = self._find("symbol_info", name, what=f"symbol {name}")
+        data = plain(info)
+        data["spec"] = {
+            "name": info.name,
+            "description": info.description,
+            "digits": info.digits,
+            "point": info.point,
+            "tickSize": info.trade_tick_size,
+            "tickValue": info.trade_tick_value,
+            "contractSize": info.trade_contract_size,
+            "calcMode": CALC_MODES.get(info.trade_calc_mode),
+            "volumeMin": info.volume_min,
+            "volumeMax": info.volume_max,
+            "volumeStep": info.volume_step,
+            "stopsLevel": info.trade_stops_level,
+            "marginInitial": info.margin_initial,
+            "currencyBase": info.currency_base,
+            "currencyProfit": info.currency_profit,
+            "currencyMargin": info.currency_margin,
+        }
+        return data
+
+    def select_symbol(self, name: str, enable: bool) -> None:
+        """Add a symbol to (or remove it from) the terminal's Market Watch."""
+        with self._lock:
+            if not self.mt5.symbol_select(name, enable):
+                raise self._error()
+
+    def tick(self, name: str) -> dict[str, Any]:
+        return plain(self._find("symbol_info_tick", name, what=f"tick for {name}"))
+
+    def ticks(self, names: list[str]) -> dict[str, dict[str, Any]]:
+        """Latest tick per symbol; symbols without a tick are left out."""
+        out: dict[str, dict[str, Any]] = {}
+        with self._lock:
+            for name in names:
+                tick = self.mt5.symbol_info_tick(name)
+                if tick is not None:
+                    out[name] = plain(tick)
+        return out
+
+    def rates(self, name: str, timeframe: str, count: int, start: int = 0) -> list[dict[str, Any]]:
+        tf = getattr(self.mt5, f"TIMEFRAME_{timeframe}", None)
+        if tf is None:
+            raise ValueError(f"unknown timeframe {timeframe}")
+        return plain(self._call("copy_rates_from_pos", name, tf, start, count))
+
+    def market_book(self, name: str) -> list[dict[str, Any]]:
+        """Depth of market. Empty when the broker does not publish depth for this symbol."""
+        with self._lock:
+            if not self.mt5.market_book_add(name):
+                raise self._error()
+            book = self.mt5.market_book_get(name)
+        return plain(book) or []
+
+    # -- trading ----------------------------------------------------------------------------
+
+    def positions(self, symbol: str | None = None) -> list[dict[str, Any]]:
+        result = self._call("positions_get", symbol=symbol) if symbol else self._call("positions_get")
+        return plain(result)
+
+    def orders(self, symbol: str | None = None) -> list[dict[str, Any]]:
+        result = self._call("orders_get", symbol=symbol) if symbol else self._call("orders_get")
+        return plain(result)
+
+    def _symbol_and_tick(self, name: str) -> tuple[Any, Any]:
+        symbol = self._find("symbol_info", name, what=f"symbol {name}")
+        tick = self._find("symbol_info_tick", name, what=f"tick for {name}")
+        return symbol, tick
+
+    # MetaTrader5 5.0.6231 accepts the trade request only as keyword arguments
+    # (order_check(**request)); the positional form fails with "Unnamed arguments not allowed"
+    # and request=... with retcode 10013 "Invalid request". Verified against a live terminal.
+
+    def check(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Ask the terminal to validate a request (margin, stops, volume) without sending it."""
+        result = self._call("order_check", **request)
+        if result.retcode != 0:
+            raise TradeRejected(result.retcode, result.comment, request, stage="check")
+        return plain(result)
+
+    def send(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Check, then send. Only a success return code from the trade server counts as done."""
+        with self._lock:
+            self.check(request)
+            result = self._call("order_send", **request)
+        if not trading.is_success(self.mt5, result.retcode):
+            raise TradeRejected(result.retcode, result.comment, request, stage="send")
+        return plain(result)
+
+    def order_request(self, **order: Any) -> dict[str, Any]:
+        symbol, tick = self._symbol_and_tick(order.pop("symbol"))
+        order.setdefault("deviation", self._deviation)
+        return trading.build_order(self.mt5, symbol, tick, **order)
+
+    def _position(self, ticket: int) -> Any:
+        return self._find("positions_get", ticket=ticket, what=f"position {ticket}")[0]
+
+    def _pending(self, ticket: int) -> Any:
+        return self._find("orders_get", ticket=ticket, what=f"order {ticket}")[0]
+
+    def close_request(self, ticket: int, volume: float | None = None) -> dict[str, Any]:
+        position = self._position(ticket)
+        symbol, tick = self._symbol_and_tick(position.symbol)
+        return trading.build_close(self.mt5, symbol, tick, position, volume=volume, deviation=self._deviation)
+
+    def position_stops_request(self, ticket: int, sl: float, tp: float) -> dict[str, Any]:
+        return trading.build_position_stops(self.mt5, self._position(ticket), sl=sl, tp=tp)
+
+    def modify_order_request(
+        self, ticket: int, price: float, sl: float, tp: float, stoplimit: float | None = None
+    ) -> dict[str, Any]:
+        return trading.build_modify_order(self.mt5, self._pending(ticket), price=price, sl=sl, tp=tp, stoplimit=stoplimit)
+
+    def cancel_order_request(self, ticket: int) -> dict[str, Any]:
+        return trading.build_cancel_order(self.mt5, self._pending(ticket))
+
+    # -- history ----------------------------------------------------------------------------
+
+    # History ranges arrive in UTC and are shifted onto the trade server's clock, which is how
+    # MT5 stores deal and order times. Without this, the newest deals (up to the server's UTC
+    # offset) fall outside a range that ends "now". Found by the live round-trip test.
+
+    def history_deals(self, date_from: datetime, date_to: datetime) -> list[dict[str, Any]]:
+        return plain(self._call("history_deals_get", self._to_server_time(date_from), self._to_server_time(date_to)))
+
+    def history_orders(self, date_from: datetime, date_to: datetime) -> list[dict[str, Any]]:
+        return plain(self._call("history_orders_get", self._to_server_time(date_from), self._to_server_time(date_to)))

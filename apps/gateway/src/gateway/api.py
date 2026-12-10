@@ -1,0 +1,293 @@
+"""HTTP + WebSocket API used by the mobile app."""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from typing import Any, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
+
+from .config import Settings
+from .terminal import NotFound, Terminal, TerminalError, TradeRejected
+from .trading import InvalidOrder, OrderType
+
+MAX_BARS = 5000
+STREAM_AUTH_TIMEOUT_S = 10
+WS_UNAUTHORIZED = 4401
+
+
+class LoginIn(BaseModel):
+    login: int = Field(gt=0)
+    password: str = Field(min_length=1)
+    server: str = Field(min_length=1)
+
+
+class OrderIn(BaseModel):
+    symbol: str = Field(min_length=1)
+    type: OrderType
+    volume: float = Field(gt=0)
+    price: float | None = Field(default=None, gt=0, description="Required for pending orders")
+    stoplimit: float | None = Field(default=None, gt=0, description="Required for stop-limit orders")
+    sl: float = Field(default=0.0, ge=0)
+    tp: float = Field(default=0.0, ge=0)
+    deviation: int | None = Field(default=None, ge=0)
+    comment: str = Field(default="", max_length=31)
+
+
+class StopsIn(BaseModel):
+    sl: float = Field(default=0.0, ge=0)
+    tp: float = Field(default=0.0, ge=0)
+
+
+class CloseIn(BaseModel):
+    volume: float | None = Field(default=None, gt=0, description="Omit to close the whole position")
+
+
+class ModifyOrderIn(BaseModel):
+    price: float = Field(gt=0)
+    sl: float = Field(default=0.0, ge=0)
+    tp: float = Field(default=0.0, ge=0)
+    stoplimit: float | None = Field(default=None, gt=0)
+
+
+Timeframe = Literal[
+    "M1", "M2", "M3", "M4", "M5", "M6", "M10", "M12", "M15", "M20", "M30",
+    "H1", "H2", "H3", "H4", "H6", "H8", "H12", "D1", "W1", "MN1",
+]
+
+
+def _date_range(date_from: datetime | None, date_to: datetime | None) -> tuple[datetime, datetime]:
+    """Default to the last 30 days. Naive datetimes are taken as UTC."""
+    end = date_to or datetime.now(timezone.utc)
+    start = date_from or end - timedelta(days=30)
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    if start > end:
+        raise HTTPException(400, "'from' must be before 'to'")
+    return start, end
+
+
+def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool = True) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if manage_terminal:
+            terminal.start()
+        try:
+            yield
+        finally:
+            if manage_terminal:
+                terminal.stop()
+
+    app = FastAPI(title="MT5 gateway", version="0.1.0", lifespan=lifespan)
+    bearer = HTTPBearer(auto_error=False)
+
+    def token_ok(token: str | None) -> bool:
+        return bool(token) and hmac.compare_digest(token.encode(), settings.api_token.encode())
+
+    def require_token(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> None:
+        if creds is None or not token_ok(creds.credentials):
+            raise HTTPException(401, "missing or invalid token", headers={"WWW-Authenticate": "Bearer"})
+
+    @app.exception_handler(TerminalError)
+    async def _terminal_error(_: Request, exc: TerminalError) -> JSONResponse:
+        auth_failed = exc.code == getattr(terminal.mt5, "RES_E_AUTH_FAILED", -6)
+        return JSONResponse(
+            status_code=400 if auth_failed else 502,
+            content={"error": "login_failed" if auth_failed else "terminal", "code": exc.code, "message": exc.message},
+        )
+
+    @app.exception_handler(TradeRejected)
+    async def _trade_rejected(_: Request, exc: TradeRejected) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"error": "trade_rejected", "stage": exc.stage, "retcode": exc.retcode, "comment": exc.comment},
+        )
+
+    @app.exception_handler(NotFound)
+    async def _not_found(_: Request, exc: NotFound) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"error": "not_found", "message": f"{exc} not found"})
+
+    @app.exception_handler(InvalidOrder)
+    async def _invalid(_: Request, exc: InvalidOrder) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"error": "invalid_order", "message": str(exc)})
+
+    @app.get("/health")
+    def health() -> dict[str, bool]:
+        return {"ok": True}
+
+    auth = [Depends(require_token)]
+
+    # -- session / account ------------------------------------------------------------------
+
+    @app.get("/status", dependencies=auth)
+    def status() -> dict[str, Any]:
+        return terminal.status()
+
+    @app.post("/session/login", dependencies=auth)
+    def login(body: LoginIn) -> dict[str, Any]:
+        return terminal.login(body.login, body.password, body.server)
+
+    @app.get("/account", dependencies=auth)
+    def account() -> dict[str, Any]:
+        return terminal.account()
+
+    # -- market data ------------------------------------------------------------------------
+
+    @app.get("/symbols", dependencies=auth)
+    def symbols(group: str | None = Query(default=None, description='MT5 group filter, e.g. "*USD*"')) -> list[dict[str, Any]]:
+        return terminal.symbols(group)
+
+    @app.get("/symbols/{name}", dependencies=auth)
+    def symbol(name: str) -> dict[str, Any]:
+        return terminal.symbol(name)
+
+    @app.put("/symbols/{name}/watch", dependencies=auth, status_code=204)
+    def watch(name: str) -> None:
+        terminal.select_symbol(name, True)
+
+    @app.delete("/symbols/{name}/watch", dependencies=auth, status_code=204)
+    def unwatch(name: str) -> None:
+        terminal.select_symbol(name, False)
+
+    @app.get("/symbols/{name}/tick", dependencies=auth)
+    def tick(name: str) -> dict[str, Any]:
+        return terminal.tick(name)
+
+    @app.get("/symbols/{name}/rates", dependencies=auth)
+    def rates(
+        name: str,
+        timeframe: Timeframe = "H1",
+        count: int = Query(default=500, ge=1, le=MAX_BARS),
+        start: int = Query(default=0, ge=0, description="Bars back from the current one"),
+    ) -> list[dict[str, Any]]:
+        return terminal.rates(name, timeframe, count, start)
+
+    @app.get("/symbols/{name}/book", dependencies=auth)
+    def book(name: str) -> list[dict[str, Any]]:
+        return terminal.market_book(name)
+
+    # -- trading ----------------------------------------------------------------------------
+
+    @app.get("/positions", dependencies=auth)
+    def positions(symbol: str | None = None) -> list[dict[str, Any]]:
+        return terminal.positions(symbol)
+
+    @app.get("/orders", dependencies=auth)
+    def orders(symbol: str | None = None) -> list[dict[str, Any]]:
+        return terminal.orders(symbol)
+
+    def _order_request(body: OrderIn) -> dict[str, Any]:
+        fields = body.model_dump(exclude={"type"}, exclude_none=True)
+        return terminal.order_request(order_type=body.type, **fields)
+
+    @app.post("/orders/check", dependencies=auth)
+    def check_order(body: OrderIn) -> dict[str, Any]:
+        """Margin and validity of an order, as the trade server would see it, without placing it."""
+        return terminal.check(_order_request(body))
+
+    @app.post("/orders", dependencies=auth)
+    def place_order(body: OrderIn) -> dict[str, Any]:
+        return terminal.send(_order_request(body))
+
+    @app.patch("/orders/{ticket}", dependencies=auth)
+    def modify_order(ticket: int, body: ModifyOrderIn) -> dict[str, Any]:
+        return terminal.send(terminal.modify_order_request(ticket, body.price, body.sl, body.tp, body.stoplimit))
+
+    @app.delete("/orders/{ticket}", dependencies=auth)
+    def cancel_order(ticket: int) -> dict[str, Any]:
+        return terminal.send(terminal.cancel_order_request(ticket))
+
+    @app.patch("/positions/{ticket}", dependencies=auth)
+    def modify_position(ticket: int, body: StopsIn) -> dict[str, Any]:
+        return terminal.send(terminal.position_stops_request(ticket, body.sl, body.tp))
+
+    @app.post("/positions/{ticket}/close", dependencies=auth)
+    def close_position(ticket: int, body: CloseIn | None = None) -> dict[str, Any]:
+        return terminal.send(terminal.close_request(ticket, body.volume if body else None))
+
+    # -- history ----------------------------------------------------------------------------
+
+    @app.get("/history/deals", dependencies=auth)
+    def history_deals(
+        date_from: datetime | None = Query(default=None, alias="from"),
+        date_to: datetime | None = Query(default=None, alias="to"),
+    ) -> list[dict[str, Any]]:
+        return terminal.history_deals(*_date_range(date_from, date_to))
+
+    @app.get("/history/orders", dependencies=auth)
+    def history_orders(
+        date_from: datetime | None = Query(default=None, alias="from"),
+        date_to: datetime | None = Query(default=None, alias="to"),
+    ) -> list[dict[str, Any]]:
+        return terminal.history_orders(*_date_range(date_from, date_to))
+
+    # -- live stream ------------------------------------------------------------------------
+
+    @app.websocket("/stream")
+    async def stream(ws: WebSocket) -> None:
+        """Protocol (JSON messages):
+        client → {"type":"auth","token":...} first, then {"type":"subscribe"|"unsubscribe","symbols":[...]}
+        server → {"type":"ticks","data":{symbol: tick}} for symbols whose tick changed,
+                 {"type":"account","data":...} and {"type":"positions","data":[...]} about once a second.
+        """
+        await ws.accept()
+        try:
+            first = await asyncio.wait_for(ws.receive_json(), timeout=STREAM_AUTH_TIMEOUT_S)
+        except (asyncio.TimeoutError, WebSocketDisconnect, ValueError):
+            await ws.close(code=WS_UNAUTHORIZED)
+            return
+        if not isinstance(first, dict) or first.get("type") != "auth" or not token_ok(first.get("token")):
+            await ws.close(code=WS_UNAUTHORIZED)
+            return
+
+        subscribed: set[str] = set()
+
+        async def read() -> None:
+            while True:
+                msg = await ws.receive_json()
+                if not isinstance(msg, dict):
+                    continue
+                names = {s for s in msg.get("symbols", []) if isinstance(s, str)}
+                if msg.get("type") == "subscribe":
+                    subscribed.update(names)
+                elif msg.get("type") == "unsubscribe":
+                    subscribed.difference_update(names)
+
+        reader = asyncio.create_task(read())
+        last_seen: dict[str, Any] = {}
+        account_every = max(1, round(1 / settings.quote_interval_s))
+        n = 0
+        try:
+            while not reader.done():
+                if subscribed:
+                    ticks = await asyncio.to_thread(terminal.ticks, sorted(subscribed))
+                    changed = {s: t for s, t in ticks.items() if t.get("time_msc") != last_seen.get(s)}
+                    if changed:
+                        last_seen.update({s: t.get("time_msc") for s, t in changed.items()})
+                        await ws.send_json({"type": "ticks", "data": changed})
+                if n % account_every == 0:
+                    try:
+                        account_data = await asyncio.to_thread(terminal.account)
+                        positions_data = await asyncio.to_thread(terminal.positions)
+                    except TerminalError as exc:
+                        await ws.send_json({"type": "error", "code": exc.code, "message": exc.message})
+                    else:
+                        await ws.send_json({"type": "account", "data": account_data})
+                        await ws.send_json({"type": "positions", "data": positions_data})
+                n += 1
+                await asyncio.sleep(settings.quote_interval_s)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            reader.cancel()
+
+    return app
