@@ -19,6 +19,7 @@ from .terminal import NotFound, Terminal, TerminalError, TradeRejected
 from .trading import InvalidOrder, OrderType
 
 MAX_BARS = 5000
+MAX_SYMBOLS = 1000
 STREAM_AUTH_TIMEOUT_S = 10
 WS_UNAUTHORIZED = 4401
 
@@ -143,8 +144,13 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
     # -- market data ------------------------------------------------------------------------
 
     @app.get("/symbols", dependencies=auth)
-    def symbols(group: str | None = Query(default=None, description='MT5 group filter, e.g. "*USD*"')) -> list[dict[str, Any]]:
-        return terminal.symbols(group)
+    def symbols(
+        group: str | None = Query(default=None, description='MT5 group filter, e.g. "*USD*"'),
+        watched: bool = Query(default=False, description="Only Market Watch symbols, with quote fields"),
+        q: str | None = Query(default=None, max_length=64, description="Search name and description"),
+        limit: int | None = Query(default=None, ge=1, le=MAX_SYMBOLS),
+    ) -> list[dict[str, Any]]:
+        return terminal.symbols(group, watched, q, limit)
 
     @app.get("/symbols/{name}", dependencies=auth)
     def symbol(name: str) -> dict[str, Any]:

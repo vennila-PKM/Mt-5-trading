@@ -1,17 +1,116 @@
-import { NotImplemented } from '@/components/NotImplemented';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+
+import { QuoteRow } from '@/components/QuoteRow';
+import { Button, EmptyState, ErrorText } from '@/components/ui';
+import { errorMessage } from '@/gateway/client';
+import { useGateway } from '@/gateway/GatewayProvider';
+import type { WatchedSymbol } from '@/gateway/types';
+import { usePalette } from '@/theme/colors';
 
 export default function QuotesScreen() {
+  const c = usePalette();
+  const { ready, config, client, quotes, streamState, setStreamSymbols } = useGateway();
+  const [symbols, setSymbols] = useState<WatchedSymbol[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!client) return;
+    setLoading(true);
+    try {
+      const list = await client.watchedSymbols();
+      quotes.seed(list);
+      setSymbols(list);
+      setStreamSymbols(list.map((s) => s.name));
+      setError(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [client, quotes, setStreamSymbols]);
+
+  // Reload whenever the tab gains focus, so symbols added elsewhere show up.
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
+
+  const openDetails = useCallback((s: WatchedSymbol) => router.push({ pathname: '/symbols/[name]', params: { name: s.name } }), []);
+
+  const confirmRemove = useCallback(
+    (s: WatchedSymbol) => {
+      Alert.alert(s.name, 'Remove from Market Watch?', [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await client?.unwatch(s.name);
+              await load();
+            } catch (err) {
+              // The terminal refuses while the symbol has open positions, orders or charts.
+              Alert.alert('Could not remove', errorMessage(err));
+            }
+          },
+        },
+      ]);
+    },
+    [client, load],
+  );
+
+  if (!ready) return null;
+
+  if (!config) {
+    return (
+      <EmptyState
+        title="Not connected"
+        message="Connect to your gateway to see live quotes from your MT5 account."
+        action={<Button title="Connect to gateway" onPress={() => router.push('/gateway')} />}
+      />
+    );
+  }
+
   return (
-    <NotImplemented
-      title="Quotes"
-      blockedBy="the trading gateway (integration route not chosen yet)"
-      planned={[
-        'Live bid / ask with up and down colouring',
-        'Spread, daily high / low and change %',
-        'Symbol search, add, remove and reorder',
-        'Symbol details and market status (session open / closed)',
-        'Simple and advanced list views',
-      ]}
-    />
+    <View style={styles.flex}>
+      <View style={[styles.toolbar, { borderBottomColor: c.border }]}>
+        <Text style={[styles.status, { color: streamState === 'open' ? c.textMuted : c.warning }]}>
+          {streamState === 'open' ? 'Live' : streamState === 'unauthorized' ? 'Token rejected' : 'Connecting…'}
+        </Text>
+        <Pressable accessibilityLabel="Add symbol" hitSlop={10} onPress={() => router.push('/symbols/add')}>
+          <Ionicons name="add" size={26} color={c.accent} />
+        </Pressable>
+      </View>
+      <ErrorText message={error} />
+      <FlatList
+        data={symbols}
+        keyExtractor={(s) => s.name}
+        renderItem={({ item }) => <QuoteRow symbol={item} onPress={openDetails} onLongPress={confirmRemove} />}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
+        ListEmptyComponent={
+          loading ? undefined : (
+            <EmptyState title="No symbols" message="Market Watch is empty. Add symbols with the + button." />
+          )
+        }
+      />
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  toolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  status: { fontSize: 12 },
+});

@@ -31,7 +31,31 @@ OFFSET_STEP_S = 1800
 OFFSET_TOLERANCE_S = 300
 OFFSET_RECHECK_S = 60
 
-SYMBOL_LIST_FIELDS =("name", "description", "path", "digits", "visible", "select", "currency_base", "currency_profit")
+SYMBOL_LIST_FIELDS = ("name", "description", "path", "digits", "visible", "select", "currency_base", "currency_profit")
+# Extra fields for the quotes list: daily range, change since the previous close, trading status.
+QUOTE_FIELDS = ("point", "bid", "ask", "bidhigh", "bidlow", "price_change", "spread", "time", "trade_mode")
+
+
+def search_symbols(symbols: Any, query: str) -> list[Any]:
+    q = query.strip().lower()
+    if not q:
+        return sorted(symbols, key=lambda s: s.name)
+    ranked = []
+    for s in symbols:
+        name = s.name.lower()
+        if name == q:
+            rank = 0
+        elif name.startswith(q):
+            rank = 1
+        elif q in name:
+            rank = 2
+        elif q in (s.description or "").lower():
+            rank = 3
+        else:
+            continue
+        ranked.append((rank, s.name, s))
+    ranked.sort(key=lambda r: (r[0], r[1]))
+    return [r[2] for r in ranked]
 
 
 class TerminalError(Exception):
@@ -181,9 +205,25 @@ class Terminal:
 
     # -- market data ------------------------------------------------------------------------
 
-    def symbols(self, group: str | None = None) -> list[dict[str, Any]]:
+    def symbols(
+        self, group: str | None = None, watched: bool = False, query: str | None = None, limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        """All symbols (optionally an MT5 group filter), or with ``watched`` only Market Watch
+        symbols, in Market Watch order, with their current quote fields.
+
+        ``query`` searches name and description (case-insensitive) and orders exact, then
+        prefix, then other name matches before description-only matches. Brokers can list
+        tens of thousands of symbols, so phones should search here rather than download all.
+        """
         result = self._call("symbols_get", group=group) if group else self._call("symbols_get")
-        return [{f: getattr(s, f, None) for f in SYMBOL_LIST_FIELDS} for s in result]
+        if query is not None:
+            result = search_symbols(result, query)
+        if limit is not None:
+            result = result[:limit]
+        if not watched:
+            return [{f: getattr(s, f, None) for f in SYMBOL_LIST_FIELDS} for s in result]
+        fields = SYMBOL_LIST_FIELDS + QUOTE_FIELDS
+        return [{f: plain(getattr(s, f, None)) for f in fields} for s in result if getattr(s, "visible", False)]
 
     def symbol(self, name: str) -> dict[str, Any]:
         info = self._find("symbol_info", name, what=f"symbol {name}")

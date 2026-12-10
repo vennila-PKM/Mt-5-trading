@@ -155,3 +155,25 @@ def test_stream_sends_ticks_and_account(client):
             if {"ticks", "account", "positions"} <= seen:
                 break
         assert {"ticks", "account", "positions"} <= seen
+
+
+def test_watched_symbols_carry_quote_fields(client):
+    all_names = [s["name"] for s in client.get("/symbols", headers=AUTH).json()]
+    assert all_names == ["EURUSD", "GBPUSD"]
+    watched = client.get("/symbols?watched=true", headers=AUTH).json()
+    assert [s["name"] for s in watched] == ["EURUSD"]
+    row = watched[0]
+    assert (row["bidhigh"], row["bidlow"], row["price_change"], row["trade_mode"]) == (1.089, 1.0811, 0.27, 4)
+    assert "bid" not in client.get("/symbols", headers=AUTH).json()[0]
+
+
+def test_symbol_search_ranks_and_limits(client, mt5):
+    mt5.symbols_by_name["XAUUSD"] = mt5.symbols_by_name["EURUSD"]._replace(name="XAUUSD", description="Gold vs US Dollar")
+    mt5.symbols_by_name["EURGBP"] = mt5.symbols_by_name["EURUSD"]._replace(name="EURGBP", description="Euro vs Pound")
+    names = lambda url: [s["name"] for s in client.get(url, headers=AUTH).json()]  # noqa: E731
+    assert names("/symbols?q=eur") == ["EURGBP", "EURUSD"]
+    assert names("/symbols?q=gbp") == ["GBPUSD", "EURGBP"]  # prefix match before "contains"
+    assert names("/symbols?q=gold") == ["XAUUSD"]  # description match
+    assert names("/symbols?q=usd&limit=2") == ["EURUSD", "GBPUSD"]
+    assert names("/symbols?q=") == ["EURGBP", "EURUSD", "GBPUSD", "XAUUSD"]
+    assert client.get("/symbols?q=x&limit=0", headers=AUTH).status_code == 422

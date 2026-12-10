@@ -23,6 +23,7 @@ export default function TabLayout() {
         tabBarActiveTintColor: c.accent,
         tabBarInactiveTintColor: c.tabInactive,
         tabBarStyle: { backgroundColor: c.tabBar, borderTopColor: c.border },
+        sceneStyle: { backgroundColor: c.background },
         headerStyle: { backgroundColor: c.tabBar },
         headerTintColor: c.text,
         headerShadowVisible: false,

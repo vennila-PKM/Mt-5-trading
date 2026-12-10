@@ -36,7 +36,7 @@ Every route except `GET /health` needs `Authorization: Bearer <GATEWAY_API_TOKEN
 | GET | `/status` | terminal connection and current account |
 | POST | `/session/login` | log the terminal into an account `{login, password, server}` (password is passed through, not stored) |
 | GET | `/account` | balance, equity, margin, free margin, margin level, leverage, currency |
-| GET | `/symbols?group=` | symbol list (MT5 group filter, e.g. `*USD*`) |
+| GET | `/symbols?group=&q=&limit=&watched=` | symbol list. `group`: MT5 group filter, e.g. `*USD*`. `q`: search name and description, ranked exact > prefix > contains > description. `limit`: 1–1000. `watched=true`: Market Watch only, with bid / ask / daily low / high / change |
 | GET | `/symbols/{name}` | full symbol properties plus `spec`, shaped like `SymbolSpec` in `packages/trading-core` |
 | PUT / DELETE | `/symbols/{name}/watch` | add to / remove from Market Watch |
 | GET | `/symbols/{name}/tick` | latest bid / ask |
