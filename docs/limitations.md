@@ -43,6 +43,17 @@
 - **Periods** are counted on the phone's clock (today since local midnight, or the last 7 / 30 / 90
   days); the gateway moves the range onto the trade server's clock. Times shown are server time.
 
+## Charts
+
+- **Bars come from the trade server.** The app updates the newest bar's close, high and low from live
+  bids, and fetches new bars from the gateway when a bar's period ends (at most once every two
+  seconds); it never makes bars up. Bars are bid prices, as in MT5. Volumes are not drawn yet.
+- **Not built:** indicators, drawing objects, several charts at once, placing or dragging orders on
+  the chart, and chart colour settings. Trade lines are drawn only while their price is inside the
+  visible range; the scale does not stretch to include them.
+- **Pinch zoom** is checked by unit tests of the zoom maths; the Android emulator's input tool sends
+  only single touches, so the two-finger gesture itself has not been tried on a device yet.
+
 ## Development environment
 
 - **Windows Smart App Control** is on for the main development PC and blocks some downloaded

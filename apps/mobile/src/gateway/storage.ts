@@ -55,3 +55,20 @@ export function upsertAccount(list: KnownAccount[], account: KnownAccount): Know
   const rest = list.filter((a) => !(a.login === account.login && a.server === account.server));
   return [account, ...rest];
 }
+
+/** Last chart shown, so the Chart tab reopens where the user left it. */
+export interface ChartPrefs {
+  symbol?: string;
+  timeframe?: string;
+  type?: string;
+}
+
+const CHART_KEY = 'chart.prefs';
+
+export async function loadChartPrefs(): Promise<ChartPrefs> {
+  return (await readJson<ChartPrefs>(CHART_KEY)) ?? {};
+}
+
+export async function saveChartPrefs(prefs: ChartPrefs): Promise<void> {
+  await SecureStore.setItemAsync(CHART_KEY, JSON.stringify(prefs));
+}

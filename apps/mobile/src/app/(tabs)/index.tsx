@@ -42,11 +42,17 @@ export default function QuotesScreen() {
 
   // Tapping a quote offers what to do with the symbol, as trading terminals do.
   const openMenu = useCallback((s: WatchedSymbol) => {
-    Alert.alert(s.name, s.description, [
-      { text: 'Details', onPress: () => router.push({ pathname: '/symbols/[name]', params: { name: s.name } }) },
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'New order', onPress: () => router.push({ pathname: '/trade/new', params: { symbol: s.name } }) },
-    ]);
+    // Android shows at most three buttons; tapping outside the dialog cancels.
+    Alert.alert(
+      s.name,
+      s.description,
+      [
+        { text: 'Details', onPress: () => router.push({ pathname: '/symbols/[name]', params: { name: s.name } }) },
+        { text: 'Chart', onPress: () => router.navigate({ pathname: '/chart', params: { symbol: s.name } }) },
+        { text: 'New order', onPress: () => router.push({ pathname: '/trade/new', params: { symbol: s.name } }) },
+      ],
+      { cancelable: true },
+    );
   }, []);
 
   const confirmRemove = useCallback(
