@@ -1,5 +1,7 @@
 /** Shapes of the gateway's JSON responses (see apps/gateway/README.md). Field names are MT5's. */
 
+import type { OrderType } from '@mt5/trading-core';
+
 /** MT5 account trade modes. */
 export const ACCOUNT_DEMO = 0;
 export const ACCOUNT_CONTEST = 1;
@@ -19,9 +21,21 @@ export interface Account {
   margin_free: number;
   margin_level: number;
   trade_mode: number;
+  /** False when logged in with the investor (read-only) password, or trading is disabled for the account. */
+  trade_allowed: boolean;
+  /** False when the broker does not allow automated trading on this account. */
+  trade_expert: boolean;
+}
+
+export interface TerminalInfo {
+  connected: boolean;
+  /** The terminal's Algo Trading switch. Off means the trade server refuses orders from the gateway. */
+  trade_allowed: boolean;
+  name: string;
 }
 
 export interface GatewayStatus {
+  terminal: TerminalInfo | null;
   connected: boolean;
   account: Account | null;
   server_time_offset_s: number | null;
@@ -93,4 +107,81 @@ export interface GatewayErrorBody {
   comment?: string;
   stage?: string;
   detail?: unknown;
+}
+
+/** An open position (MT5 TradePosition). Times are on the trade-server clock, seconds. */
+export interface Position {
+  ticket: number;
+  time: number;
+  /** POSITION_TYPE_BUY = 0, POSITION_TYPE_SELL = 1. */
+  type: number;
+  magic: number;
+  identifier: number;
+  volume: number;
+  price_open: number;
+  sl: number;
+  tp: number;
+  price_current: number;
+  swap: number;
+  /** Floating profit in the account currency, as computed by the terminal. */
+  profit: number;
+  symbol: string;
+  comment: string;
+}
+
+/** A pending order (MT5 TradeOrder). */
+export interface PendingOrder {
+  ticket: number;
+  time_setup: number;
+  /** ORDER_TYPE_* (0 buy … 7 sell stop limit). */
+  type: number;
+  /** ORDER_TIME_GTC = 0, DAY = 1, SPECIFIED = 2, SPECIFIED_DAY = 3. */
+  type_time: number;
+  time_expiration: number;
+  volume_initial: number;
+  volume_current: number;
+  price_open: number;
+  sl: number;
+  tp: number;
+  price_current: number;
+  price_stoplimit: number;
+  symbol: string;
+  comment: string;
+}
+
+/** Body of POST /orders and /orders/check. Omitted SL / TP mean "not set". */
+export interface OrderRequest {
+  symbol: string;
+  type: OrderType;
+  volume: number;
+  price?: number;
+  stoplimit?: number;
+  sl?: number;
+  tp?: number;
+  comment?: string;
+}
+
+/** MT5 MqlTradeCheckResult: the account as it would be after the order. */
+export interface OrderCheckResult {
+  retcode: number;
+  balance: number;
+  equity: number;
+  profit: number;
+  /** Margin the operation needs. */
+  margin: number;
+  margin_free: number;
+  margin_level: number;
+  comment: string;
+}
+
+/** MT5 MqlTradeResult of a successful order_send. */
+export interface TradeResult {
+  retcode: number;
+  deal: number;
+  order: number;
+  volume: number;
+  price: number;
+  bid: number;
+  ask: number;
+  comment: string;
 }

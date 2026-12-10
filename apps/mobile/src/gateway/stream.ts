@@ -1,9 +1,10 @@
-import type { Account, Tick } from './types';
+import type { Account, PendingOrder, Position, Tick } from './types';
 
 export type StreamEvent =
   | { type: 'ticks'; data: Record<string, Tick> }
   | { type: 'account'; data: Account | null }
-  | { type: 'positions'; data: unknown[] }
+  | { type: 'positions'; data: Position[] }
+  | { type: 'orders'; data: PendingOrder[] }
   | { type: 'error'; code: number; message: string };
 
 export type StreamState = 'connecting' | 'open' | 'closed' | 'unauthorized';

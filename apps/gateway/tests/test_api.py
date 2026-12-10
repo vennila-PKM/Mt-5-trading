@@ -142,7 +142,7 @@ def test_stream_requires_auth(client):
             ws.receive_json()
 
 
-def test_stream_sends_ticks_and_account(client):
+def test_stream_sends_ticks_account_positions_and_orders(client):
     with client.websocket_connect("/stream") as ws:
         ws.send_json({"type": "auth", "token": TOKEN})
         ws.send_json({"type": "subscribe", "symbols": ["EURUSD"]})
@@ -152,9 +152,9 @@ def test_stream_sends_ticks_and_account(client):
             seen.add(msg["type"])
             if msg["type"] == "ticks":
                 assert msg["data"]["EURUSD"]["ask"] == 1.08462
-            if {"ticks", "account", "positions"} <= seen:
+            if {"ticks", "account", "positions", "orders"} <= seen:
                 break
-        assert {"ticks", "account", "positions"} <= seen
+        assert {"ticks", "account", "positions", "orders"} <= seen
 
 
 def test_watched_symbols_carry_quote_fields(client):

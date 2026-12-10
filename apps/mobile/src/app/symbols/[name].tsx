@@ -1,10 +1,10 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { formatPrice, spreadPoints } from '@mt5/trading-core';
 
 import { PriceText } from '@/components/PriceText';
-import { Card, ErrorText, KeyValue, SectionHeader } from '@/components/ui';
+import { Button, Card, ErrorText, KeyValue, SectionHeader } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
 import { useQuote } from '@/gateway/ticks';
@@ -67,6 +67,9 @@ export default function SymbolDetailsScreen() {
             <Text style={[styles.label, { color: c.textMuted }]}>
               Spread {spreadPoints(bid, ask, symbol.point)} · {formatServerTime(live?.time ?? symbol.time)} server time
             </Text>
+            {symbol.visible ? (
+              <Button title="New order" onPress={() => router.push({ pathname: '/trade/new', params: { symbol: name } })} />
+            ) : null}
           </View>
 
           <SectionHeader title="Today" />

@@ -1,0 +1,85 @@
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+
+import { errorMessage } from './client';
+import { useGateway } from './GatewayProvider';
+import type { SymbolDetails } from './types';
+
+/** Full properties of one symbol, loaded once per symbol and gateway. */
+export function useSymbolDetails(name: string | undefined): { symbol: SymbolDetails | null; error: string | null } {
+  const { client } = useGateway();
+  const [state, setState] = useState<{ key: string; symbol: SymbolDetails | null; error: string | null }>({
+    key: '',
+    symbol: null,
+    error: null,
+  });
+  const key = name ?? '';
+
+  useEffect(() => {
+    if (!client || !name) return;
+    let active = true;
+    client
+      .symbol(name)
+      .then((symbol) => active && setState({ key: name, symbol, error: null }))
+      .catch((err) => active && setState({ key: name, symbol: null, error: errorMessage(err) }));
+    return () => {
+      active = false;
+    };
+  }, [client, name]);
+
+  // Never return the previous symbol's details while the next one loads.
+  return state.key === key ? { symbol: state.symbol, error: state.error } : { symbol: null, error: null };
+}
+
+export interface TradingPermission {
+  /** null until known. */
+  allowed: boolean | null;
+  /** Why orders will be refused, for a banner. */
+  reason: string | null;
+}
+
+/**
+ * Whether the gateway can trade right now: the terminal's Algo Trading switch must be on, and
+ * the account must allow trading (investor-password logins are read-only). Checked on focus.
+ */
+export function useTradingPermission(): TradingPermission {
+  const { client } = useGateway();
+  const [permission, setPermission] = useState<TradingPermission>({ allowed: null, reason: null });
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!client) return;
+      let active = true;
+      client
+        .status()
+        .then((status) => {
+          if (!active) return;
+          if (status.terminal && !status.terminal.trade_allowed) {
+            setPermission({
+              allowed: false,
+              reason:
+                'Algo Trading is switched off in the MT5 terminal the gateway runs, so orders will be refused. Turn it on in the terminal (toolbar button or Ctrl+E).',
+            });
+          } else if (status.account && !status.account.trade_allowed) {
+            setPermission({
+              allowed: false,
+              reason: 'This account cannot trade. Accounts opened with the investor (read-only) password can only view.',
+            });
+          } else if (status.account && !status.account.trade_expert) {
+            setPermission({
+              allowed: false,
+              reason: 'The broker does not allow automated trading on this account, which is how the gateway places orders.',
+            });
+          } else {
+            setPermission({ allowed: true, reason: null });
+          }
+        })
+        .catch(() => active && setPermission({ allowed: null, reason: null }));
+      return () => {
+        active = false;
+      };
+    }, [client]),
+  );
+
+  return permission;
+}

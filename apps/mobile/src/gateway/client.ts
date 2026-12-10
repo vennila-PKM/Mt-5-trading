@@ -1,4 +1,16 @@
-import type { Account, GatewayErrorBody, GatewayStatus, SymbolDetails, SymbolListItem, WatchedSymbol } from './types';
+import type {
+  Account,
+  GatewayErrorBody,
+  GatewayStatus,
+  OrderCheckResult,
+  OrderRequest,
+  PendingOrder,
+  Position,
+  SymbolDetails,
+  SymbolListItem,
+  TradeResult,
+  WatchedSymbol,
+} from './types';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 /** Logging in can take a while: the terminal has to reach the broker's server. */
@@ -15,6 +27,13 @@ export class GatewayError extends Error {
   }
 }
 
+/** Extra guidance for return codes whose server comment does not say what to do. */
+const RETCODE_HINTS: Record<number, string> = {
+  10027: 'Algo Trading is switched off in the MT5 terminal the gateway runs. Turn it on there (toolbar button or Ctrl+E).',
+  10017: 'Trading is disabled for this account. Accounts opened with the investor (read-only) password cannot trade.',
+  10018: 'The market for this symbol is closed now.',
+};
+
 /** A message for the user. Network problems have status 0. */
 function describe(status: number, body: GatewayErrorBody | null): string {
   if (status === 401) return 'The gateway rejected the access token.';
@@ -25,8 +44,11 @@ function describe(status: number, body: GatewayErrorBody | null): string {
       return body.message ?? 'Not found.';
     case 'terminal':
       return `The MT5 terminal reported an error (${body.code}): ${body.message}`;
-    case 'trade_rejected':
-      return `Rejected by the trade server (${body.retcode}): ${body.comment}`;
+    case 'trade_rejected': {
+      const where = body.stage === 'check' ? 'The order did not pass the terminal\'s check' : 'Rejected by the trade server';
+      const hint = body.retcode !== undefined ? (RETCODE_HINTS[body.retcode] ?? '') : '';
+      return `${where} (${body.retcode}): ${body.comment}${hint ? `. ${hint}` : ''}`;
+    }
     case 'invalid_order':
       return body.message ?? 'Invalid order.';
   }
@@ -117,6 +139,41 @@ export class GatewayClient {
 
   unwatch(name: string): Promise<void> {
     return this.request('DELETE', `/symbols/${encodeURIComponent(name)}/watch`);
+  }
+
+  positions(): Promise<Position[]> {
+    return this.request('GET', '/positions');
+  }
+
+  orders(): Promise<PendingOrder[]> {
+    return this.request('GET', '/orders');
+  }
+
+  /** Margin and validity from the terminal, without placing the order. */
+  checkOrder(order: OrderRequest): Promise<OrderCheckResult> {
+    return this.request('POST', '/orders/check', order);
+  }
+
+  placeOrder(order: OrderRequest): Promise<TradeResult> {
+    return this.request('POST', '/orders', order);
+  }
+
+  /** Set a position's stop loss and take profit; 0 removes a level. */
+  modifyPosition(ticket: number, sl: number, tp: number): Promise<TradeResult> {
+    return this.request('PATCH', `/positions/${ticket}`, { sl, tp });
+  }
+
+  /** Close a position in full, or in part when `volume` is given. */
+  closePosition(ticket: number, volume?: number): Promise<TradeResult> {
+    return this.request('POST', `/positions/${ticket}/close`, volume === undefined ? {} : { volume });
+  }
+
+  modifyOrder(ticket: number, change: { price: number; sl: number; tp: number; stoplimit?: number }): Promise<TradeResult> {
+    return this.request('PATCH', `/orders/${ticket}`, change);
+  }
+
+  cancelOrder(ticket: number): Promise<TradeResult> {
+    return this.request('DELETE', `/orders/${ticket}`);
   }
 
   streamUrl(): string {

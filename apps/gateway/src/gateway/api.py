@@ -243,7 +243,8 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
         """Protocol (JSON messages):
         client → {"type":"auth","token":...} first, then {"type":"subscribe"|"unsubscribe","symbols":[...]}
         server → {"type":"ticks","data":{symbol: tick}} for symbols whose tick changed,
-                 {"type":"account","data":...} and {"type":"positions","data":[...]} about once a second.
+                 {"type":"account","data":...}, {"type":"positions","data":[...]} and
+                 {"type":"orders","data":[...]} (pending orders) about once a second.
         """
         await ws.accept()
         try:
@@ -284,11 +285,13 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
                     try:
                         account_data = await asyncio.to_thread(terminal.account)
                         positions_data = await asyncio.to_thread(terminal.positions)
+                        orders_data = await asyncio.to_thread(terminal.orders)
                     except TerminalError as exc:
                         await ws.send_json({"type": "error", "code": exc.code, "message": exc.message})
                     else:
                         await ws.send_json({"type": "account", "data": account_data})
                         await ws.send_json({"type": "positions", "data": positions_data})
+                        await ws.send_json({"type": "orders", "data": orders_data})
                 n += 1
                 await asyncio.sleep(settings.quote_interval_s)
         except WebSocketDisconnect:
