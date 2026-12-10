@@ -5,6 +5,7 @@ import * as storage from './storage';
 import type { GatewayConfig, KnownAccount } from './storage';
 import { GatewayStream, type StreamState } from './stream';
 import { QuoteStore } from './ticks';
+import { TradeStore } from './trade';
 import type { Account } from './types';
 
 interface GatewayContextValue {
@@ -16,14 +17,20 @@ interface GatewayContextValue {
   account: Account | null;
   knownAccounts: KnownAccount[];
   quotes: QuoteStore;
+  /** Open positions and pending orders, kept live by the stream. */
+  trade: TradeStore;
   saveConfig(config: GatewayConfig): Promise<void>;
   clearConfig(): Promise<void>;
   /** Log the gateway's terminal into an account and remember it (without the password). */
   login(login: number, password: string, server: string): Promise<Account>;
   forgetAccount(account: KnownAccount): Promise<void>;
   refreshAccount(): Promise<void>;
+  /** Reload account, positions and pending orders now (after a trade action). */
+  refreshTrade(): Promise<void>;
   /** Symbols whose live ticks the app needs. */
   setStreamSymbols(names: string[]): void;
+  /** Stream one more symbol without dropping the current list. */
+  addStreamSymbol(name: string): void;
 }
 
 const GatewayContext = createContext<GatewayContextValue | null>(null);
@@ -35,6 +42,8 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
   const [knownAccounts, setKnownAccounts] = useState<KnownAccount[]>([]);
   const [streamState, setStreamState] = useState<StreamState | 'off'>('off');
   const quotes = useMemo(() => new QuoteStore(), []);
+  const trade = useMemo(() => new TradeStore(), []);
+  const accountJsonRef = useRef('');
   const streamRef = useRef<GatewayStream | null>(null);
   const symbolsRef = useRef<string[]>([]);
   const knownRef = useRef<KnownAccount[]>([]);
@@ -64,15 +73,30 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
     [setKnown],
   );
 
+  // The stream repeats the account every second; only a real change should re-render.
+  const applyAccount = useCallback((acc: Account | null) => {
+    const json = JSON.stringify(acc);
+    if (json === accountJsonRef.current) return;
+    accountJsonRef.current = json;
+    setAccount(acc);
+  }, []);
+
   const refreshAccount = useCallback(async () => {
     if (!client) return;
     try {
-      const acc = await client.account();
-      setAccount(acc);
+      applyAccount(await client.account());
     } catch {
-      setAccount(null);
+      applyAccount(null);
     }
-  }, [client]);
+  }, [client, applyAccount]);
+
+  const refreshTrade = useCallback(async () => {
+    if (!client) return;
+    const [positions, orders, acc] = await Promise.all([client.positions(), client.orders(), client.account()]);
+    trade.setPositions(positions);
+    trade.setOrders(orders);
+    applyAccount(acc);
+  }, [client, trade, applyAccount]);
 
   // One live stream per configured gateway. State from a previous gateway is reset where
   // the configuration changes (saveConfig / clearConfig), not here.
@@ -81,13 +105,15 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
     let active = true;
     client
       .account()
-      .then((acc) => active && setAccount(acc))
-      .catch(() => active && setAccount(null));
+      .then((acc) => active && applyAccount(acc))
+      .catch(() => active && applyAccount(null));
     const stream = new GatewayStream(client.streamUrl(), config.token, {
       onState: setStreamState,
       onEvent: (event) => {
         if (event.type === 'ticks') quotes.update(event.data);
-        else if (event.type === 'account') setAccount(event.data);
+        else if (event.type === 'account') applyAccount(event.data);
+        else if (event.type === 'positions') trade.setPositions(event.data);
+        else if (event.type === 'orders') trade.setOrders(event.data);
       },
     });
     streamRef.current = stream;
@@ -98,7 +124,7 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
       stream.stop();
       streamRef.current = null;
     };
-  }, [client, config, quotes]);
+  }, [client, config, quotes, trade, applyAccount]);
 
   // Remember whichever account the terminal is on, so it appears in the account list.
   const accountKey = account ? `${account.login}@${account.server}` : null;
@@ -116,24 +142,28 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
       account,
       knownAccounts,
       quotes,
+      trade,
       async saveConfig(next) {
         await storage.saveConfig(next);
-        setAccount(null);
+        applyAccount(null);
         quotes.clear();
+        trade.clear();
         setConfig(next);
       },
       async clearConfig() {
         await storage.clearConfig();
-        setAccount(null);
+        applyAccount(null);
         quotes.clear();
+        trade.clear();
         setStreamState('off');
         setConfig(null);
       },
       async login(login, password, server) {
         if (!client) throw new Error('Connect to a gateway first.');
         const acc = await client.login(login, password, server);
-        setAccount(acc);
+        applyAccount(acc);
         quotes.clear();
+        trade.clear();
         return acc;
       },
       async forgetAccount(target) {
@@ -142,12 +172,18 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
         await storage.saveKnownAccounts(next);
       },
       refreshAccount,
+      refreshTrade,
       setStreamSymbols(names) {
         symbolsRef.current = names;
         streamRef.current?.setSymbols(names);
       },
+      addStreamSymbol(name) {
+        if (symbolsRef.current.includes(name)) return;
+        symbolsRef.current = [...symbolsRef.current, name];
+        streamRef.current?.setSymbols(symbolsRef.current);
+      },
     }),
-    [ready, config, client, streamState, account, knownAccounts, quotes, refreshAccount, setKnown],
+    [ready, config, client, streamState, account, knownAccounts, quotes, trade, refreshAccount, refreshTrade, applyAccount, setKnown],
   );
 
   return <GatewayContext.Provider value={value}>{children}</GatewayContext.Provider>;

@@ -40,7 +40,14 @@ export default function QuotesScreen() {
     }, [load]),
   );
 
-  const openDetails = useCallback((s: WatchedSymbol) => router.push({ pathname: '/symbols/[name]', params: { name: s.name } }), []);
+  // Tapping a quote offers what to do with the symbol, as trading terminals do.
+  const openMenu = useCallback((s: WatchedSymbol) => {
+    Alert.alert(s.name, s.description, [
+      { text: 'Details', onPress: () => router.push({ pathname: '/symbols/[name]', params: { name: s.name } }) },
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'New order', onPress: () => router.push({ pathname: '/trade/new', params: { symbol: s.name } }) },
+    ]);
+  }, []);
 
   const confirmRemove = useCallback(
     (s: WatchedSymbol) => {
@@ -90,7 +97,7 @@ export default function QuotesScreen() {
       <FlatList
         data={symbols}
         keyExtractor={(s) => s.name}
-        renderItem={({ item }) => <QuoteRow symbol={item} onPress={openDetails} onLongPress={confirmRemove} />}
+        renderItem={({ item }) => <QuoteRow symbol={item} onPress={openMenu} onLongPress={confirmRemove} />}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
         ListEmptyComponent={
           loading ? undefined : (

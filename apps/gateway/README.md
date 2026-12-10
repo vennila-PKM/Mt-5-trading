@@ -49,7 +49,7 @@ Every route except `GET /health` needs `Authorization: Bearer <GATEWAY_API_TOKEN
 | PATCH | `/positions/{ticket}` | set stop loss / take profit |
 | POST | `/positions/{ticket}/close` | close in full, or in part with `{volume}` |
 | GET | `/history/deals`, `/history/orders` | `?from=&to=` (ISO dates, UTC; default last 30 days) |
-| WS | `/stream` | live ticks, account and positions (protocol in `api.py`) |
+| WS | `/stream` | live ticks, account, positions and pending orders (protocol in `api.py`) |
 
 **Times.** Like MT5 itself, every `time` / `time_msc` field is the trade server's local time written
 as a Unix timestamp (MetaQuotes-Demo runs 2 hours ahead of UTC). `/status` returns

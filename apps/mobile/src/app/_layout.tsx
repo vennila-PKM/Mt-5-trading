@@ -23,6 +23,9 @@ export default function RootLayout() {
         <Stack.Screen name="accounts/login" options={{ title: 'Log in to an account' }} />
         <Stack.Screen name="symbols/add" options={{ title: 'Add symbol' }} />
         <Stack.Screen name="symbols/[name]" options={{ title: 'Symbol' }} />
+        <Stack.Screen name="trade/new" options={{ title: 'New order' }} />
+        <Stack.Screen name="trade/position/[ticket]" options={{ title: 'Position' }} />
+        <Stack.Screen name="trade/order/[ticket]" options={{ title: 'Order' }} />
       </Stack>
     </GatewayProvider>
   );

@@ -20,6 +20,21 @@
 - **Quote latency.** With the official Python package the gateway has to poll for prices (no push
   callbacks), so updates arrive roughly every 100–250 ms rather than on every tick.
 
+## Trading
+
+- **Algo Trading must be on** in the MT5 terminal the gateway runs. The gateway trades through the
+  terminal's programming interface, which the trade server refuses while that switch is off. The
+  app checks it and explains when orders would be refused.
+- **Expiration.** New pending orders are good till cancelled. Orders that already have another
+  expiration (today, a set time) keep it when modified, but the app cannot set one yet.
+- **Slippage and filling** are not chosen per order: the gateway applies `GATEWAY_DEVIATION_POINTS`
+  and picks a filling mode the symbol allows (fill-or-kill, then immediate-or-cancel, then return).
+- **Not built:** one-click trading (every order asks for confirmation), closing a position by an
+  opposite one (close by), and trailing stops. A trailing stop in MT5 runs inside the desktop
+  terminal, not on the trade server, so it would need the gateway to implement it.
+- **Validation in the app is advisory.** The form warns about volume, price side and stops level,
+  but the trade server decides; its rejection message is shown as-is with a hint for common codes.
+
 ## Development environment
 
 - **Windows Smart App Control** is on for the main development PC and blocks some downloaded
