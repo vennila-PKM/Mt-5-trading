@@ -46,7 +46,7 @@ SymbolInfo = namedtuple(
     "SymbolInfo",
     "name description path digits point visible select filling_mode trade_tick_size trade_tick_value "
     "trade_contract_size trade_calc_mode volume_min volume_max volume_step trade_stops_level margin_initial "
-    "currency_base currency_profit currency_margin",
+    "currency_base currency_profit currency_margin bid ask bidhigh bidlow price_change spread time trade_mode",
 )
 Tick = namedtuple("Tick", "time bid ask last volume time_msc flags volume_real")
 Position = namedtuple("Position", "ticket type symbol volume price_open sl tp profit")
@@ -59,7 +59,9 @@ TerminalInfo = namedtuple("TerminalInfo", "connected trade_allowed name")
 EURUSD = SymbolInfo(
     "EURUSD", "Euro vs US Dollar", "Forex\\EURUSD", 5, 0.00001, True, True, 1, 0.00001, 1.0,
     100000.0, 0, 0.01, 100.0, 0.01, 10, 0.0, "EUR", "USD", "EUR",
+    1.08450, 1.08462, 1.0890, 1.0811, 0.27, 12, 1_700_000_000, 4,
 )
+GBPUSD = EURUSD._replace(name="GBPUSD", description="Pound vs US Dollar", visible=False, select=False)
 
 
 class FakeMT5:
@@ -67,7 +69,7 @@ class FakeMT5:
         for name, value in globals().items():
             if name.isupper():
                 setattr(self, name, value)
-        self.symbols_by_name = {"EURUSD": EURUSD}
+        self.symbols_by_name = {"EURUSD": EURUSD, "GBPUSD": GBPUSD}
         self.tick_by_name = {"EURUSD": Tick(1_700_000_000, 1.08450, 1.08462, 0.0, 0, 1_700_000_000_123, 6, 0.0)}
         self.position_list: list[Position] = []
         self.order_list: list[Order] = []

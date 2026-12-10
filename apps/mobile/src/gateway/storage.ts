@@ -1,0 +1,57 @@
+import * as SecureStore from 'expo-secure-store';
+
+/**
+ * Persistent settings, kept in the platform's secure storage (Android Keystore / iOS Keychain).
+ * Broker account passwords are never stored: only login number, server and display name.
+ */
+
+export interface GatewayConfig {
+  url: string;
+  token: string;
+}
+
+export interface KnownAccount {
+  login: number;
+  server: string;
+  name: string;
+}
+
+const CONFIG_KEY = 'gateway.config';
+const ACCOUNTS_KEY = 'accounts.known';
+
+async function readJson<T>(key: string): Promise<T | null> {
+  const raw = await SecureStore.getItemAsync(key);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function loadConfig(): Promise<GatewayConfig | null> {
+  const value = await readJson<GatewayConfig>(CONFIG_KEY);
+  return value?.url && value.token ? value : null;
+}
+
+export async function saveConfig(config: GatewayConfig): Promise<void> {
+  await SecureStore.setItemAsync(CONFIG_KEY, JSON.stringify(config));
+}
+
+export async function clearConfig(): Promise<void> {
+  await SecureStore.deleteItemAsync(CONFIG_KEY);
+}
+
+export async function loadKnownAccounts(): Promise<KnownAccount[]> {
+  return (await readJson<KnownAccount[]>(ACCOUNTS_KEY)) ?? [];
+}
+
+export async function saveKnownAccounts(accounts: KnownAccount[]): Promise<void> {
+  await SecureStore.setItemAsync(ACCOUNTS_KEY, JSON.stringify(accounts));
+}
+
+/** Insert or refresh an account (matched by login + server), most recent first. */
+export function upsertAccount(list: KnownAccount[], account: KnownAccount): KnownAccount[] {
+  const rest = list.filter((a) => !(a.login === account.login && a.server === account.server));
+  return [account, ...rest];
+}
