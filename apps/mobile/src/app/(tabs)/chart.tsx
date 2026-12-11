@@ -112,6 +112,16 @@ export default function ChartScreen() {
         {symbol ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Market depth"
+            hitSlop={8}
+            onPress={() => router.push({ pathname: '/depth/[name]', params: { name: symbol } })}
+          >
+            <Ionicons name="layers-outline" size={24} color={c.text} />
+          </Pressable>
+        ) : null}
+        {symbol ? (
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel="New order"
             hitSlop={8}
             onPress={() => router.push({ pathname: '/trade/new', params: { symbol } })}

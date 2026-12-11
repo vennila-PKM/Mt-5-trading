@@ -178,8 +178,13 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
         return terminal.rates(name, timeframe, count, start)
 
     @app.get("/symbols/{name}/book", dependencies=auth)
-    def book(name: str) -> list[dict[str, Any]]:
+    def book(name: str) -> dict[str, Any]:
+        """Depth of market. ``available`` is false when the broker publishes none for the symbol."""
         return terminal.market_book(name)
+
+    @app.delete("/symbols/{name}/book", dependencies=auth, status_code=204)
+    def release_book(name: str) -> None:
+        terminal.release_market_book(name)
 
     # -- trading ----------------------------------------------------------------------------
 

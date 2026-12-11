@@ -41,7 +41,8 @@ Every route except `GET /health` needs `Authorization: Bearer <GATEWAY_API_TOKEN
 | PUT / DELETE | `/symbols/{name}/watch` | add to / remove from Market Watch |
 | GET | `/symbols/{name}/tick` | latest bid / ask |
 | GET | `/symbols/{name}/rates?timeframe=H1&count=500&start=0` | bars, any of the 21 MT5 timeframes |
-| GET | `/symbols/{name}/book` | market depth (empty if the broker does not publish it) |
+| GET | `/symbols/{name}/book` | market depth: `{available, levels}`; subscribes the terminal on first call, `available: false` if the broker does not publish depth |
+| DELETE | `/symbols/{name}/book` | release the terminal's depth subscription |
 | GET | `/positions`, `/orders` | open positions, pending orders |
 | POST | `/orders/check` | margin and validity of an order from the trade server, without placing it |
 | POST | `/orders` | place a market or pending order |

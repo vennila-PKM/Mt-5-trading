@@ -36,6 +36,7 @@ TRADE_RETCODE_DONE = 10009
 TRADE_RETCODE_DONE_PARTIAL = 10010
 TRADE_RETCODE_NO_MONEY = 10019
 TRADE_RETCODE_INVALID_STOPS = 10016
+RES_S_OK = 1
 RES_E_AUTH_FAILED = -6
 RES_E_NOT_FOUND = -4
 TIMEFRAME_M1 = 1
@@ -55,6 +56,7 @@ CheckResult = namedtuple("CheckResult", "retcode balance equity profit margin ma
 SendResult = namedtuple("SendResult", "retcode deal order volume price bid ask comment request_id retcode_external request")
 Account = namedtuple("Account", "login trade_mode leverage balance equity margin margin_free margin_level currency server")
 TerminalInfo = namedtuple("TerminalInfo", "connected trade_allowed name")
+BookInfo = namedtuple("BookInfo", "type price volume volume_dbl")
 
 EURUSD = SymbolInfo(
     "EURUSD", "Euro vs US Dollar", "Forex\\EURUSD", 5, 0.00001, True, True, 1, 0.00001, 1.0,
@@ -83,6 +85,16 @@ class FakeMT5:
         self.sent: list[dict[str, Any]] = []
         self.history_calls: list[tuple[Any, Any]] = []
         self.initialized_with: dict[str, Any] | None = None
+        # EURUSD publishes depth (two asks, two bids); other symbols do not.
+        self.book_by_name: dict[str, tuple[BookInfo, ...]] = {
+            "EURUSD": (
+                BookInfo(1, 1.08530, 300000, 300000.0),
+                BookInfo(1, 1.08525, 100000, 100000.0),
+                BookInfo(2, 1.08520, 200000, 200000.0),
+                BookInfo(2, 1.08515, 500000, 500000.0),
+            )
+        }
+        self.book_subscribed: set[str] = set()
 
     def fail(self, code: int, message: str) -> None:
         self.error = (code, message)
@@ -133,10 +145,23 @@ class FakeMT5:
         return np.array(rows, dtype=dtype)
 
     def market_book_add(self, name: str) -> bool:
+        if name not in self.book_by_name:
+            # What the real package does for a symbol without depth: fail, yet report success.
+            self.fail(RES_S_OK, "Success")
+            return False
+        self.book_subscribed.add(name)
         return True
 
-    def market_book_get(self, name: str) -> tuple[()]:
-        return ()
+    def market_book_get(self, name: str) -> tuple[BookInfo, ...] | None:
+        if name not in self.book_subscribed:
+            return None
+        return self.book_by_name[name]
+
+    def market_book_release(self, name: str) -> bool:
+        if name not in self.book_subscribed:
+            return False
+        self.book_subscribed.discard(name)
+        return True
 
     def positions_get(self, symbol: str | None = None, ticket: int | None = None) -> tuple[Position, ...]:
         items = self.position_list

@@ -273,13 +273,28 @@ class Terminal:
             raise ValueError(f"unknown timeframe {timeframe}")
         return plain(self._call("copy_rates_from_pos", name, tf, start, count))
 
-    def market_book(self, name: str) -> list[dict[str, Any]]:
-        """Depth of market. Empty when the broker does not publish depth for this symbol."""
+    def market_book(self, name: str) -> dict[str, Any]:
+        """Depth of market: ``{"available": bool, "levels": [...]}``.
+
+        The first call subscribes the terminal to the symbol's depth (``market_book_add``, which
+        is cheap to repeat); the levels can be empty until the first update arrives. When the
+        broker publishes no depth for a symbol, ``market_book_add`` fails while ``last_error``
+        still reports success: that is returned as ``available: False`` rather than an error.
+        """
+        self._find("symbol_info", name, what=f"symbol {name}")
         with self._lock:
             if not self.mt5.market_book_add(name):
-                raise self._error()
+                code, message = self.mt5.last_error()
+                if int(code) == getattr(self.mt5, "RES_S_OK", 1):
+                    return {"available": False, "levels": []}
+                raise TerminalError(int(code), str(message))
             book = self.mt5.market_book_get(name)
-        return plain(book) or []
+        return {"available": True, "levels": plain(book) or []}
+
+    def release_market_book(self, name: str) -> None:
+        """Stop the terminal receiving depth for a symbol (it is harmless if it was not subscribed)."""
+        with self._lock:
+            self.mt5.market_book_release(name)
 
     # -- trading ----------------------------------------------------------------------------
 

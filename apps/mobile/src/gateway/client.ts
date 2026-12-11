@@ -1,4 +1,4 @@
-import type { ChartBar, HistoryDeal, HistoryOrder, TimeframeId } from '@mt5/trading-core';
+import type { BookLevel, ChartBar, HistoryDeal, HistoryOrder, TimeframeId } from '@mt5/trading-core';
 
 import type {
   Account,
@@ -188,6 +188,19 @@ export class GatewayClient {
    */
   rates(name: string, timeframe: TimeframeId, count: number, start = 0): Promise<ChartBar[]> {
     return this.request('GET', `/symbols/${encodeURIComponent(name)}/rates?timeframe=${timeframe}&count=${count}&start=${start}`);
+  }
+
+  /**
+   * Depth of market. The first request subscribes the terminal, so the levels can be empty for
+   * a moment; `available` is false when the broker publishes no depth for the symbol.
+   */
+  marketBook(name: string): Promise<{ available: boolean; levels: BookLevel[] }> {
+    return this.request('GET', `/symbols/${encodeURIComponent(name)}/book`);
+  }
+
+  /** Stop the terminal receiving depth for a symbol. */
+  releaseMarketBook(name: string): Promise<void> {
+    return this.request('DELETE', `/symbols/${encodeURIComponent(name)}/book`);
   }
 
   /** Deals in a period. The gateway moves the range onto the trade server's clock. */
