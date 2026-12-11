@@ -1,6 +1,6 @@
 /** Shapes of the gateway's JSON responses (see apps/gateway/README.md). Field names are MT5's. */
 
-import type { OrderType } from '@mt5/trading-core';
+import type { AlertCondition, AlertField, OrderType } from '@mt5/trading-core';
 
 /** MT5 account trade modes. */
 export const ACCOUNT_DEMO = 0;
@@ -183,5 +183,45 @@ export interface TradeResult {
   price: number;
   bid: number;
   ask: number;
+  comment: string;
+}
+
+/** What a gateway notification is about. */
+export type NotificationKind = 'price_alert' | 'deal' | 'order' | 'balance';
+
+/** A notification raised by the gateway: a triggered price alert or a trade event. */
+export interface AppNotification {
+  id: number;
+  /** When the gateway noticed it, in milliseconds since 1970 UTC (not the trade server's clock). */
+  time: number;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  read: boolean;
+  symbol?: string;
+  ticket?: number;
+  position?: number;
+  alert?: number;
+}
+
+/** A price alert kept and checked by the gateway. It fires once, then switches itself off. */
+export interface PriceAlert {
+  id: number;
+  symbol: string;
+  field: AlertField;
+  condition: AlertCondition;
+  price: number;
+  comment: string;
+  enabled: boolean;
+  /** Milliseconds since 1970 UTC. */
+  created: number;
+  triggered: number | null;
+}
+
+export interface PriceAlertInput {
+  symbol: string;
+  field: AlertField;
+  condition: AlertCondition;
+  price: number;
   comment: string;
 }

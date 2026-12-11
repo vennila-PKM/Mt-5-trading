@@ -5,9 +5,12 @@ import type {
   GatewayErrorBody,
   GatewayStatus,
   OrderCheckResult,
+  AppNotification,
   OrderRequest,
   PendingOrder,
   Position,
+  PriceAlert,
+  PriceAlertInput,
   SymbolDetails,
   SymbolListItem,
   TradeResult,
@@ -201,6 +204,38 @@ export class GatewayClient {
   /** Stop the terminal receiving depth for a symbol. */
   releaseMarketBook(name: string): Promise<void> {
     return this.request('DELETE', `/symbols/${encodeURIComponent(name)}/book`);
+  }
+
+  /** Price alerts of the account the gateway's terminal is logged into. */
+  alerts(): Promise<PriceAlert[]> {
+    return this.request('GET', '/alerts');
+  }
+
+  addAlert(alert: PriceAlertInput): Promise<PriceAlert> {
+    return this.request('POST', '/alerts', alert);
+  }
+
+  /** Change an alert. Switching it on again re-arms it after it has fired. */
+  updateAlert(id: number, changes: Partial<PriceAlertInput> & { enabled?: boolean }): Promise<PriceAlert> {
+    return this.request('PATCH', `/alerts/${id}`, changes);
+  }
+
+  deleteAlert(id: number): Promise<void> {
+    return this.request('DELETE', `/alerts/${id}`);
+  }
+
+  /** Newest first, with the number not yet read. */
+  notifications(limit = 100): Promise<{ unread: number; items: AppNotification[] }> {
+    return this.request('GET', `/notifications?limit=${limit}`);
+  }
+
+  /** Mark these notifications read, or all of them when `ids` is left out. */
+  markNotificationsRead(ids?: number[]): Promise<void> {
+    return this.request('POST', '/notifications/read', ids ? { ids } : undefined);
+  }
+
+  clearNotifications(): Promise<void> {
+    return this.request('DELETE', '/notifications');
   }
 
   /** Deals in a period. The gateway moves the range onto the trade server's clock. */

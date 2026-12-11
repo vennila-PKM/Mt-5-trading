@@ -1,11 +1,24 @@
-import { Stack } from 'expo-router';
+import * as Notifications from 'expo-notifications';
+import { router, Stack } from 'expo-router';
+import { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 
 import { GatewayProvider } from '@/gateway/GatewayProvider';
 import { usePalette } from '@/theme/colors';
 
+/** Tapping a phone notification opens the notification list. */
+function useOpenTappedNotification() {
+  const response = Notifications.useLastNotificationResponse();
+  useEffect(() => {
+    if (!response || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+    router.push('/notifications');
+    Notifications.clearLastNotificationResponse();
+  }, [response]);
+}
+
 export default function RootLayout() {
   const c = usePalette();
+  useOpenTappedNotification();
   return (
     <GatewayProvider>
       <StatusBar style="auto" />
@@ -24,6 +37,10 @@ export default function RootLayout() {
         <Stack.Screen name="symbols/add" options={{ title: 'Add symbol' }} />
         <Stack.Screen name="symbols/[name]" options={{ title: 'Symbol' }} />
         <Stack.Screen name="depth/[name]" options={{ title: 'Market depth' }} />
+        <Stack.Screen name="notifications/index" options={{ title: 'Notifications' }} />
+        <Stack.Screen name="notifications/settings" options={{ title: 'Phone notifications' }} />
+        <Stack.Screen name="alerts/index" options={{ title: 'Price alerts' }} />
+        <Stack.Screen name="alerts/edit" options={{ title: 'Price alert' }} />
         <Stack.Screen name="trade/new" options={{ title: 'New order' }} />
         <Stack.Screen name="trade/position/[ticket]" options={{ title: 'Position' }} />
         <Stack.Screen name="trade/order/[ticket]" options={{ title: 'Order' }} />

@@ -71,6 +71,7 @@ export default function SymbolDetailsScreen() {
               <Button title="New order" onPress={() => router.push({ pathname: '/trade/new', params: { symbol: name } })} />
             ) : null}
             <Button title="Market depth" variant="secondary" onPress={() => router.push({ pathname: '/depth/[name]', params: { name } })} />
+            <Button title="Price alert" variant="secondary" onPress={() => router.push({ pathname: '/alerts/edit', params: { symbol: name } })} />
           </View>
 
           <SectionHeader title="Today" />

@@ -7,3 +7,4 @@ export * from './orders.ts';
 export * from './history.ts';
 export * from './chart.ts';
 export * from './depth.ts';
+export * from './alerts.ts';

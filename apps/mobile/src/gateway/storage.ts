@@ -72,3 +72,31 @@ export async function loadChartPrefs(): Promise<ChartPrefs> {
 export async function saveChartPrefs(prefs: ChartPrefs): Promise<void> {
   await SecureStore.setItemAsync(CHART_KEY, JSON.stringify(prefs));
 }
+
+/** Which gateway notifications also appear as phone notifications. */
+export interface PhoneNotificationPrefs {
+  /** Off until the user turns it on (the phone then asks for permission). */
+  enabled: boolean;
+  priceAlerts: boolean;
+  trades: boolean;
+  orders: boolean;
+  balance: boolean;
+}
+
+export const DEFAULT_PHONE_PREFS: PhoneNotificationPrefs = {
+  enabled: false,
+  priceAlerts: true,
+  trades: true,
+  orders: true,
+  balance: true,
+};
+
+const PHONE_KEY = 'notify.phone';
+
+export async function loadPhonePrefs(): Promise<PhoneNotificationPrefs> {
+  return { ...DEFAULT_PHONE_PREFS, ...((await readJson<Partial<PhoneNotificationPrefs>>(PHONE_KEY)) ?? {}) };
+}
+
+export async function savePhonePrefs(prefs: PhoneNotificationPrefs): Promise<void> {
+  await SecureStore.setItemAsync(PHONE_KEY, JSON.stringify(prefs));
+}

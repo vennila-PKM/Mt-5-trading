@@ -7,7 +7,7 @@ demo account) but the app screen is not built · **not started** = screen shows 
 |---|---|---|---|
 | Monorepo, CI | n/a | done | typecheck, unit tests, Android bundle, gateway tests |
 | App shell: tabs, light/dark theme | n/a | done | follows system theme |
-| trading-core maths | n/a | done | 96 unit tests (incl. price formatting, order-form validation, history, chart and depth maths) |
+| trading-core maths | n/a | done | 100 unit tests (incl. price formatting, order-form validation, history, chart, depth and alert maths) |
 | Gateway connection screen | n/a | done | URL + access token in the device's secure storage, checked against `/status` before saving |
 | Accounts: login, switching, balance / equity / margin | done | done | one account per terminal at a time; password never stored, only login / server / name of known accounts |
 | Server selection | partial | not started | server typed by name; no broker directory search (see limitations) |
@@ -17,5 +17,5 @@ demo account) but the app screen is not built · **not started** = screen shows 
 | History: positions, orders, deals, deposits / withdrawals, date and symbol filter | done | done | closed positions rebuilt from their deals; period results (deposits, withdrawals, profit, swap, commission, balance change); today / 7 / 30 / 90 days or a custom range; times on the trade-server clock |
 | Market depth | done | done | price ladder with volume and running totals, buy / sell volume balance, refreshed twice a second; opened from symbol details or the chart. Only where the broker publishes depth: on MetaQuotes-Demo forex symbols have it, stock CFDs do not, and the app says so. Tested in the app on the demo account (EURUSD, USDJPY, AMD) |
 | News, mail messages, MetaQuotes ID push | not possible | n/a | not exposed by the package |
-| Alerts / notifications (own) | not started | not started | |
-| Settings | n/a | partial | account and gateway connection done; theme, trading and notification settings not started |
+| Alerts / notifications (own) | done | done | price alerts (bid or ask, at or above / below, fire once) checked by the gateway every second, also while the app is closed; notifications for fills, stop loss / take profit, stop out, partial close, pending orders placed / cancelled / rejected / expired, deposits and withdrawals; list with unread badge; shown on the phone while the app runs (no remote push yet, see limitations). Tested in the app on the demo account |
+| Settings | n/a | partial | account, gateway connection and notification settings done; theme and trading settings not started |

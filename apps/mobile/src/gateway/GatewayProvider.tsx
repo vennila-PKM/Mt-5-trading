@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { initPhoneNotifications, presentOnPhone } from '@/lib/phoneNotifications';
+
 import { GatewayClient } from './client';
+import { NotificationStore } from './notifications';
 import * as storage from './storage';
 import type { GatewayConfig, KnownAccount } from './storage';
 import { GatewayStream, type StreamState } from './stream';
@@ -19,6 +22,10 @@ interface GatewayContextValue {
   quotes: QuoteStore;
   /** Open positions and pending orders, kept live by the stream. */
   trade: TradeStore;
+  /** Unread count and arrivals of price alerts and trade notifications. */
+  notifications: NotificationStore;
+  /** Re-read the unread count from the gateway (after reading or clearing). */
+  refreshUnread(): Promise<void>;
   saveConfig(config: GatewayConfig): Promise<void>;
   clearConfig(): Promise<void>;
   /** Log the gateway's terminal into an account and remember it (without the password). */
@@ -43,6 +50,7 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
   const [streamState, setStreamState] = useState<StreamState | 'off'>('off');
   const quotes = useMemo(() => new QuoteStore(), []);
   const trade = useMemo(() => new TradeStore(), []);
+  const notifications = useMemo(() => new NotificationStore(), []);
   const accountJsonRef = useRef('');
   const streamRef = useRef<GatewayStream | null>(null);
   const symbolsRef = useRef<string[]>([]);
@@ -51,6 +59,10 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
   const setKnown = useCallback((list: KnownAccount[]) => {
     knownRef.current = list;
     setKnownAccounts(list);
+  }, []);
+
+  useEffect(() => {
+    initPhoneNotifications().catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -90,6 +102,15 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
     }
   }, [client, applyAccount]);
 
+  const refreshUnread = useCallback(async () => {
+    if (!client) return;
+    try {
+      notifications.setUnread((await client.notifications(1)).unread);
+    } catch {
+      // Keep the last count; the next stream connection retries.
+    }
+  }, [client, notifications]);
+
   const refreshTrade = useCallback(async () => {
     if (!client) return;
     const [positions, orders, acc] = await Promise.all([client.positions(), client.orders(), client.account()]);
@@ -108,12 +129,20 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
       .then((acc) => active && applyAccount(acc))
       .catch(() => active && applyAccount(null));
     const stream = new GatewayStream(client.streamUrl(), config.token, {
-      onState: setStreamState,
+      onState: (state) => {
+        setStreamState(state);
+        // Notifications raised while disconnected are only in the gateway's list: recount.
+        if (state === 'open') refreshUnread().catch(() => undefined);
+      },
       onEvent: (event) => {
         if (event.type === 'ticks') quotes.update(event.data);
         else if (event.type === 'account') applyAccount(event.data);
         else if (event.type === 'positions') trade.setPositions(event.data);
         else if (event.type === 'orders') trade.setOrders(event.data);
+        else if (event.type === 'notification') {
+          notifications.arrive(event.data);
+          presentOnPhone(event.data).catch(() => undefined);
+        }
       },
     });
     streamRef.current = stream;
@@ -124,12 +153,14 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
       stream.stop();
       streamRef.current = null;
     };
-  }, [client, config, quotes, trade, applyAccount]);
+  }, [client, config, quotes, trade, notifications, applyAccount, refreshUnread]);
 
   // Remember whichever account the terminal is on, so it appears in the account list.
   const accountKey = account ? `${account.login}@${account.server}` : null;
   useEffect(() => {
     if (account) remember(account).catch(() => undefined);
+    // Alerts and notifications belong to the account.
+    if (account) refreshUnread().catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountKey, remember]);
 
@@ -143,11 +174,14 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
       knownAccounts,
       quotes,
       trade,
+      notifications,
+      refreshUnread,
       async saveConfig(next) {
         await storage.saveConfig(next);
         applyAccount(null);
         quotes.clear();
         trade.clear();
+        notifications.clear();
         setConfig(next);
       },
       async clearConfig() {
@@ -155,6 +189,7 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
         applyAccount(null);
         quotes.clear();
         trade.clear();
+        notifications.clear();
         setStreamState('off');
         setConfig(null);
       },
@@ -164,6 +199,7 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
         applyAccount(acc);
         quotes.clear();
         trade.clear();
+        notifications.clear();
         return acc;
       },
       async forgetAccount(target) {
@@ -183,7 +219,22 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
         streamRef.current?.setSymbols(symbolsRef.current);
       },
     }),
-    [ready, config, client, streamState, account, knownAccounts, quotes, trade, refreshAccount, refreshTrade, applyAccount, setKnown],
+    [
+      ready,
+      config,
+      client,
+      streamState,
+      account,
+      knownAccounts,
+      quotes,
+      trade,
+      notifications,
+      refreshUnread,
+      refreshAccount,
+      refreshTrade,
+      applyAccount,
+      setKnown,
+    ],
   );
 
   return <GatewayContext.Provider value={value}>{children}</GatewayContext.Provider>;

@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
 
+import { NotificationBell } from '@/components/NotificationBell';
 import { usePalette } from '@/theme/colors';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -27,6 +28,7 @@ export default function TabLayout() {
         headerStyle: { backgroundColor: c.tabBar },
         headerTintColor: c.text,
         headerShadowVisible: false,
+        headerRight: () => <NotificationBell />,
       }}
     >
       {TABS.map((tab) => (

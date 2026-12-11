@@ -32,6 +32,10 @@ class Settings:
     port: int = 8000
     deviation_points: int = 20
     quote_interval_s: float = 0.25
+    data_dir: Path | None = None
+    """Where alerts and notifications are kept; None keeps them in memory only."""
+    monitor_interval_s: float = 1.0
+    """How often alerts and trade activity are checked; 0 turns the background check off."""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -48,4 +52,5 @@ class Settings:
             host=env.get("GATEWAY_HOST") or "127.0.0.1",
             port=int(env.get("GATEWAY_PORT") or 8000),
             deviation_points=int(env.get("GATEWAY_DEVIATION_POINTS") or 20),
+            data_dir=Path(env.get("GATEWAY_DATA_DIR") or Path(__file__).resolve().parents[2] / "data"),
         )

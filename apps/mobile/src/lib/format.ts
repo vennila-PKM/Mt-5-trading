@@ -29,3 +29,17 @@ export function formatProfit(value: number): string {
   const text = formatMoney(Math.abs(value));
   return value > 0 ? `+${text}` : value < 0 ? `-${text}` : text;
 }
+
+/**
+ * A moment on the phone's own clock (for gateway notifications, which are stamped in UTC):
+ * "14:03" today, "9 Dec 14:03" on another day this year, "9 Dec 2025 14:03" otherwise.
+ */
+export function formatLocalMoment(ms: number, now: Date = new Date()): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (d.toDateString() === now.toDateString()) return time;
+  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()];
+  const year = d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`;
+  return `${d.getDate()} ${month}${year} ${time}`;
+}
