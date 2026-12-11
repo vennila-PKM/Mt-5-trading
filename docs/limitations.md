@@ -8,7 +8,7 @@
 - **Broker server directory.** The official app's server search is not available to third parties.
   Servers are entered by name or chosen from a configured list.
 - **News, internal mail and MetaQuotes ID push notifications** are not exposed by the supported
-  APIs. Notifications will be the app's own (price and trade alerts); news needs a separate source.
+  APIs. Notifications are the app's own (price alerts and trade events); news needs a separate source.
 - **Market depth** works only for symbols whose broker publishes depth data. The package gives no
   reason when a symbol has none (it fails while reporting success), so the app can only say the
   broker does not publish it.
@@ -66,6 +66,25 @@
 - **The book and the quote are separate feeds.** The book's best prices can differ from the bid / ask
   quote for a moment, so the screen shows the quote spread and the book spread separately.
 - **Not built:** placing or modifying orders from the ladder (one-click trading from depth).
+
+## Alerts and notifications
+
+- **Checked by the gateway once a second.** Price alerts compare the latest bid or ask, so a price
+  that touches the level between two checks and leaves again is missed. Trade events are found by
+  comparing deals and pending orders with the previous check; the time shown is when the gateway
+  noticed the event, not the deal time. When the gateway starts, or the terminal switches account,
+  the first check only records what is there: earlier events are not replayed.
+- **Kept on the gateway machine** in `GATEWAY_DATA_DIR/notifications.json` (latest 500 per account).
+  Alerts and notifications belong to the account they were made on.
+- **Phone notifications only while the app runs.** The app shows a notification on the phone when
+  one arrives on its live connection (in the foreground, or in the background until Android stops
+  the app). Remote push, which reaches a closed app, needs a development or store build of the app,
+  push credentials (Firebase for Android, Apple for iOS) and an Expo project ID; it is not set up.
+  Alerts still fire on the gateway and are listed when the app opens.
+- **Expo Go.** Expo Go cannot create the app's own notification channel, so notifications use Expo
+  Go's default channel there. Tapping a notification should open the Notifications screen, but on
+  the test emulator Expo Go did not come to the front when one was tapped; this needs checking in a
+  development build.
 
 ## Development environment
 

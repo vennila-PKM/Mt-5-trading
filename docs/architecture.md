@@ -20,7 +20,8 @@
 - **Gateway** (`apps/gateway`, Python): the only component that touches MT5. It drives an MT5
   terminal on the same Windows machine through MetaQuotes' official `MetaTrader5` package.
   Responsibilities: log in and switch trading accounts, stream quotes and account state, validate
-  and send orders, and read history. Every order is pre-checked (`order_check`) and then sent
+  and send orders, read history, and check price alerts and trade activity in the background
+  (kept in a JSON file on the gateway machine and pushed to the app over the stream). Every order is pre-checked (`order_check`) and then sent
   (`order_send`) to the trade server; the gateway never fakes a fill and passes MT5's result codes
   through to the app. API reference: [apps/gateway/README.md](../apps/gateway/README.md).
 - **trading-core** (`packages/trading-core`): calculations that must give the same answer

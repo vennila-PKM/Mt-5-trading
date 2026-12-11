@@ -189,8 +189,16 @@ class Terminal:
                 self._offset_s = int(offset)
         return self._offset_s
 
-    def _to_server_time(self, value: datetime) -> datetime:
+    def to_server_time(self, value: datetime) -> datetime:
+        """A UTC time on the trade server's clock, as MT5 history functions expect."""
         return value + timedelta(seconds=self.server_offset_s() or 0)
+
+    _to_server_time = to_server_time
+
+    @property
+    def lock(self) -> threading.RLock:
+        """Held around every call into the MetaTrader5 package; take it to make several calls at once."""
+        return self._lock
 
     def login(self, login: int, password: str, server: str, timeout_ms: int = 60_000) -> dict[str, Any]:
         """Log the terminal into a trading account. The password is passed through, never stored."""

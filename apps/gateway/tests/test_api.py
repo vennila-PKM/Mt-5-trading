@@ -20,7 +20,8 @@ def mt5():
 
 @pytest.fixture
 def client(mt5):
-    settings = Settings(api_token=TOKEN, quote_interval_s=0.01)
+    # The background alert / trade check is off; tests call app.state.monitor.check() themselves.
+    settings = Settings(api_token=TOKEN, quote_interval_s=0.01, monitor_interval_s=0)
     # Fixed clock matching the fake tick time, so the server-time offset is a stable 0.
     app = create_app(Terminal(mt5, clock=lambda: 1_700_000_000.0), settings)
     with TestClient(app) as c:

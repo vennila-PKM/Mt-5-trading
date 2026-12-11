@@ -50,7 +50,12 @@ Every route except `GET /health` needs `Authorization: Bearer <GATEWAY_API_TOKEN
 | PATCH | `/positions/{ticket}` | set stop loss / take profit |
 | POST | `/positions/{ticket}/close` | close in full, or in part with `{volume}` |
 | GET | `/history/deals`, `/history/orders` | `?from=&to=` (ISO dates, UTC; default last 30 days) |
-| WS | `/stream` | live ticks, account, positions and pending orders (protocol in `api.py`) |
+| GET / POST | `/alerts` | price alerts of the current account; create with `{symbol, field: bid\|ask, condition: above\|below, price, comment}` (fires once, then switches off) |
+| PATCH / DELETE | `/alerts/{id}` | change or delete an alert; `{enabled: true}` re-arms a fired one |
+| GET | `/notifications?limit=100` | `{unread, items}` newest first: triggered alerts and trade events of the current account |
+| POST | `/notifications/read` | mark `{ids}` read, or all without a body |
+| DELETE | `/notifications` | delete the current account's notifications (alerts are kept) |
+| WS | `/stream` | live ticks, account, positions, pending orders and new notifications (protocol in `api.py`) |
 
 **Times.** Like MT5 itself, every `time` / `time_msc` field is the trade server's local time written
 as a Unix timestamp (MetaQuotes-Demo runs 2 hours ahead of UTC). `/status` returns
@@ -69,6 +74,9 @@ Errors keep the terminal's and trade server's own codes:
 
 Every order is pre-checked with `order_check` and then sent with `order_send`. Only the trade
 server's success codes (10008 placed, 10009 done, 10010 partially done) count as success.
+
+**Alerts and notifications.** A background task checks price alerts and looks for new deals and
+pending-order changes every second, whether or not an app is connected. They are stored in `GATEWAY_DATA_DIR` (default `apps/gateway/data`, git-ignored).
 
 ## Tests
 

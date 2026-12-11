@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -15,6 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from .config import Settings
+from .notify import Monitor, Store
 from .terminal import NotFound, Terminal, TerminalError, TradeRejected
 from .trading import InvalidOrder, OrderType
 
@@ -51,6 +53,26 @@ class CloseIn(BaseModel):
     volume: float | None = Field(default=None, gt=0, description="Omit to close the whole position")
 
 
+class AlertIn(BaseModel):
+    symbol: str = Field(min_length=1)
+    field: Literal["bid", "ask"] = "bid"
+    condition: Literal["above", "below"]
+    price: float = Field(gt=0)
+    comment: str = Field(default="", max_length=100)
+
+
+class AlertPatch(BaseModel):
+    field: Literal["bid", "ask"] | None = None
+    condition: Literal["above", "below"] | None = None
+    price: float | None = Field(default=None, gt=0)
+    comment: str | None = Field(default=None, max_length=100)
+    enabled: bool | None = None
+
+
+class ReadIn(BaseModel):
+    ids: list[int] | None = Field(default=None, description="Omit to mark every notification read")
+
+
 class ModifyOrderIn(BaseModel):
     price: float = Field(gt=0)
     sl: float = Field(default=0.0, ge=0)
@@ -78,17 +100,32 @@ def _date_range(date_from: datetime | None, date_to: datetime | None) -> tuple[d
 
 
 def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool = True) -> FastAPI:
+    store = Store(settings.data_dir / "notifications.json" if settings.data_dir else None)
+    monitor = Monitor(terminal, store)
+
+    async def run_monitor() -> None:
+        while True:
+            try:
+                await asyncio.to_thread(monitor.check)
+            except Exception:  # keep watching through terminal hiccups
+                logging.getLogger(__name__).exception("alert / trade check failed")
+            await asyncio.sleep(settings.monitor_interval_s)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if manage_terminal:
             terminal.start()
+        watcher = asyncio.create_task(run_monitor()) if settings.monitor_interval_s > 0 else None
         try:
             yield
         finally:
+            if watcher:
+                watcher.cancel()
             if manage_terminal:
                 terminal.stop()
 
     app = FastAPI(title="MT5 gateway", version="0.1.0", lifespan=lifespan)
+    app.state.monitor = monitor
     bearer = HTTPBearer(auto_error=False)
 
     def token_ok(token: str | None) -> bool:
@@ -241,6 +278,44 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
     ) -> list[dict[str, Any]]:
         return terminal.history_orders(*_date_range(date_from, date_to))
 
+    # -- alerts and notifications -----------------------------------------------------------
+
+    @app.get("/alerts", dependencies=auth)
+    def alerts() -> list[dict[str, Any]]:
+        return store.alerts(monitor.current_login())
+
+    @app.post("/alerts", dependencies=auth, status_code=201)
+    def add_alert(body: AlertIn) -> dict[str, Any]:
+        login = monitor.current_login()
+        terminal.symbol(body.symbol)  # 404 for an unknown symbol
+        terminal.select_symbol(body.symbol, True)  # the terminal only keeps ticks fresh for Market Watch
+        return store.add_alert(login, body.symbol, body.field, body.condition, body.price, body.comment)
+
+    @app.patch("/alerts/{alert_id}", dependencies=auth)
+    def update_alert(alert_id: int, body: AlertPatch) -> dict[str, Any]:
+        alert = store.update_alert(monitor.current_login(), alert_id, **body.model_dump())
+        if alert is None:
+            raise NotFound(f"alert {alert_id}")
+        return alert
+
+    @app.delete("/alerts/{alert_id}", dependencies=auth, status_code=204)
+    def delete_alert(alert_id: int) -> None:
+        if not store.delete_alert(monitor.current_login(), alert_id):
+            raise NotFound(f"alert {alert_id}")
+
+    @app.get("/notifications", dependencies=auth)
+    def notifications(limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
+        login = monitor.current_login()
+        return {"unread": store.unread(login), "items": store.notifications(login, limit)}
+
+    @app.post("/notifications/read", dependencies=auth, status_code=204)
+    def read_notifications(body: ReadIn | None = None) -> None:
+        store.mark_read(monitor.current_login(), body.ids if body else None)
+
+    @app.delete("/notifications", dependencies=auth, status_code=204)
+    def clear_notifications() -> None:
+        store.clear(monitor.current_login())
+
     # -- live stream ------------------------------------------------------------------------
 
     @app.websocket("/stream")
@@ -249,7 +324,8 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
         client → {"type":"auth","token":...} first, then {"type":"subscribe"|"unsubscribe","symbols":[...]}
         server → {"type":"ticks","data":{symbol: tick}} for symbols whose tick changed,
                  {"type":"account","data":...}, {"type":"positions","data":[...]} and
-                 {"type":"orders","data":[...]} (pending orders) about once a second.
+                 {"type":"orders","data":[...]} (pending orders) about once a second, and
+                 {"type":"notification","data":...} as alerts trigger and trade events happen.
         """
         await ws.accept()
         try:
@@ -275,11 +351,16 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
                     subscribed.difference_update(names)
 
         reader = asyncio.create_task(read())
+        loop = asyncio.get_running_loop()
+        pending: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        stop_listening = monitor.listen(lambda item: loop.call_soon_threadsafe(pending.put_nowait, item))
         last_seen: dict[str, Any] = {}
         account_every = max(1, round(1 / settings.quote_interval_s))
         n = 0
         try:
             while not reader.done():
+                while not pending.empty():
+                    await ws.send_json({"type": "notification", "data": pending.get_nowait()})
                 if subscribed:
                     ticks = await asyncio.to_thread(terminal.ticks, sorted(subscribed))
                     changed = {s: t for s, t in ticks.items() if t.get("time_msc") != last_seen.get(s)}
@@ -302,6 +383,7 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
         except WebSocketDisconnect:
             pass
         finally:
+            stop_listening()
             reader.cancel()
 
     return app

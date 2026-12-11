@@ -35,11 +35,15 @@ export default function SettingsScreen() {
         onPress={() => router.push('/gateway')}
       />
 
+      <SectionHeader title="Notifications" />
+      <ListRow title="Notifications" subtitle="Triggered alerts and trade events" onPress={() => router.push('/notifications')} disabled={!config} />
+      <ListRow title="Price alerts" subtitle="Checked by the gateway, also while the app is closed" onPress={() => router.push('/alerts')} disabled={!config} />
+      <ListRow title="Phone notifications" subtitle="Which notifications this phone shows" onPress={() => router.push('/notifications/settings')} />
+
       <SectionHeader title="Not implemented yet" />
       <ListRow title="Theme" subtitle="Currently follows the system light / dark setting" disabled />
       <ListRow title="Charts" subtitle="Chart and indicator preferences" disabled />
       <ListRow title="Trading" subtitle="One-tap trading, default volume" disabled />
-      <ListRow title="Notifications" subtitle="Price and trade alerts" disabled />
     </ScrollView>
   );
 }

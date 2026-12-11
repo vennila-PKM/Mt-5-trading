@@ -57,6 +57,10 @@ SendResult = namedtuple("SendResult", "retcode deal order volume price bid ask c
 Account = namedtuple("Account", "login trade_mode leverage balance equity margin margin_free margin_level currency server")
 TerminalInfo = namedtuple("TerminalInfo", "connected trade_allowed name")
 BookInfo = namedtuple("BookInfo", "type price volume volume_dbl")
+Deal = namedtuple(
+    "Deal", "ticket order time type entry reason position_id volume price profit swap commission fee symbol comment"
+)
+HistoryOrder = namedtuple("HistoryOrder", "ticket state type symbol volume_initial price_open")
 
 EURUSD = SymbolInfo(
     "EURUSD", "Euro vs US Dollar", "Forex\\EURUSD", 5, 0.00001, True, True, 1, 0.00001, 1.0,
@@ -95,6 +99,8 @@ class FakeMT5:
             )
         }
         self.book_subscribed: set[str] = set()
+        self.deal_list: list[Deal] = []
+        self.history_order_list: list[HistoryOrder] = []
 
     def fail(self, code: int, message: str) -> None:
         self.error = (code, message)
@@ -195,10 +201,12 @@ class FakeMT5:
         return SendResult(self.send_retcode, 555, 777, request.get("volume", 0.0), request.get("price", 0.0),
                           1.0845, 1.08462, comment, 1, 0, request)
 
-    def history_deals_get(self, date_from: Any, date_to: Any) -> tuple[()]:
+    def history_deals_get(self, date_from: Any, date_to: Any) -> tuple[Deal, ...]:
         self.history_calls.append((date_from, date_to))
-        return ()
+        return tuple(self.deal_list)
 
-    def history_orders_get(self, date_from: Any, date_to: Any) -> tuple[()]:
+    def history_orders_get(self, date_from: Any = None, date_to: Any = None, *, ticket: int | None = None) -> tuple[HistoryOrder, ...]:
+        if ticket is not None:
+            return tuple(o for o in self.history_order_list if o.ticket == ticket)
         self.history_calls.append((date_from, date_to))
         return ()
