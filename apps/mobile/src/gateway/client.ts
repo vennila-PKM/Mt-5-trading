@@ -11,6 +11,9 @@ import type {
   Position,
   PriceAlert,
   PriceAlertInput,
+  PushKinds,
+  PushStatus,
+  PushTicket,
   SymbolDetails,
   SymbolListItem,
   TradeResult,
@@ -182,6 +185,24 @@ export class GatewayClient {
 
   modifyOrder(ticket: number, change: { price: number; sl: number; tp: number; stoplimit?: number }): Promise<TradeResult> {
     return this.request('PATCH', `/orders/${ticket}`, change);
+  }
+
+  pushStatus(): Promise<PushStatus> {
+    return this.request('GET', '/push/devices');
+  }
+
+  /** Register this phone's Expo push token for the current account. */
+  registerPushDevice(token: string, kinds: PushKinds): Promise<void> {
+    return this.request('POST', '/push/devices', { token, kinds });
+  }
+
+  removePushDevice(token: string): Promise<void> {
+    return this.request('POST', '/push/devices/remove', { token });
+  }
+
+  /** Ask the gateway to push a test message to this phone; returns the push service's answer. */
+  testPush(token: string): Promise<PushTicket> {
+    return this.request('POST', '/push/test', { token });
   }
 
   cancelOrder(ticket: number): Promise<TradeResult> {

@@ -76,15 +76,31 @@
 - **Checked by the gateway once a second.** Price alerts compare the latest bid or ask, so a price
   that touches the level between two checks and leaves again is missed. Trade events are found by
   comparing deals and pending orders with the previous check; the time shown is when the gateway
-  noticed the event, not the deal time. When the gateway starts, or the terminal switches account,
-  the first check only records what is there: earlier events are not replayed.
+  noticed the event, not the deal time. The first time the gateway watches an account it only
+  records the deals already there: earlier ones are not reported. After that it remembers which
+  deals it has reported (in `notifications.json`), so deals of the last two days made while the
+  gateway was stopped or watching another account are reported when it comes back. Pending orders
+  are compared only while the gateway runs: orders placed and removed while it was stopped are
+  not reported.
 - **Kept on the gateway machine** in `GATEWAY_DATA_DIR/notifications.json` (latest 500 per account).
   Alerts and notifications belong to the account they were made on.
-- **Phone notifications only while the app runs.** The app shows a notification on the phone when
-  one arrives on its live connection (in the foreground, or in the background until Android stops
-  the app). Remote push, which reaches a closed app, needs a development or store build of the app,
-  push credentials (Firebase for Android, Apple for iOS) and an Expo project ID; it is not set up.
-  Alerts still fire on the gateway and are listed when the app opens.
+- **Phone notifications while the app runs** come from its live connection (in the foreground, or
+  in the background until Android stops the app). Alerts still fire on the gateway and are listed
+  when the app opens.
+- **Remote push (app closed) is built but not set up.** It needs a development or store build made
+  with EAS, linked to an Expo project, with an Android package name and Firebase push credentials
+  (Apple credentials for iOS). None of these exist yet, so no phone has received a remote
+  notification; steps in [push-setup.md](push-setup.md). Expo Go cannot receive remote push and says
+  so on the Phone notifications screen.
+- **Remote push goes through Expo's push service**, then Google's (Android) or Apple's. With the
+  default `GATEWAY_PUSH_CONTENT=full` the symbol, volume, prices and results are in the
+  notification, so these services and the phone's lock screen see them; `generic` sends only the
+  kind of event. Delivery is best effort: a phone that is off or offline may get it late or not at
+  all, and the list in the app stays the record.
+- **One registration per phone and account.** A phone is registered for the account the app is
+  connected to; switching account in the app moves it. Push stops for a phone when the app turns
+  phone notifications off, disconnects from the gateway, or Expo reports the phone as unregistered
+  (app uninstalled).
 - **Expo Go.** Expo Go cannot create the app's own notification channel, so notifications use Expo
   Go's default channel there. Tapping a notification should open the Notifications screen, but on
   the test emulator Expo Go did not come to the front when one was tapped; this needs checking in a

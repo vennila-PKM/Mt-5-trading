@@ -36,6 +36,12 @@ class Settings:
     """Where alerts and notifications are kept; None keeps them in memory only."""
     monitor_interval_s: float = 1.0
     """How often alerts and trade activity are checked; 0 turns the background check off."""
+    push_enabled: bool = True
+    """Forward notifications to phones registered for remote push (through Expo's push service)."""
+    push_content: str = "full"
+    """'full' sends titles and details as in the app; 'generic' only says what kind of event it was."""
+    expo_access_token: str | None = None
+    """Needed only when "enhanced push security" is switched on for the Expo project."""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -53,4 +59,14 @@ class Settings:
             port=int(env.get("GATEWAY_PORT") or 8000),
             deviation_points=int(env.get("GATEWAY_DEVIATION_POINTS") or 20),
             data_dir=Path(env.get("GATEWAY_DATA_DIR") or Path(__file__).resolve().parents[2] / "data"),
+            push_enabled=(env.get("GATEWAY_PUSH") or "on").strip().lower() not in ("off", "0", "false", "no"),
+            push_content=_push_content(env.get("GATEWAY_PUSH_CONTENT")),
+            expo_access_token=env.get("EXPO_ACCESS_TOKEN") or None,
         )
+
+
+def _push_content(value: str | None) -> str:
+    content = (value or "full").strip().lower()
+    if content not in ("full", "generic"):
+        raise ValueError("GATEWAY_PUSH_CONTENT must be 'full' or 'generic'")
+    return content

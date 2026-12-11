@@ -55,6 +55,10 @@ Every route except `GET /health` needs `Authorization: Bearer <GATEWAY_API_TOKEN
 | GET | `/notifications?limit=100` | `{unread, items}` newest first: triggered alerts and trade events of the current account |
 | POST | `/notifications/read` | mark `{ids}` read, or all without a body |
 | DELETE | `/notifications` | delete the current account's notifications (alerts are kept) |
+| GET | `/push/devices` | `{enabled, content, devices}`: remote push setting and the phones registered for the current account (tokens masked) |
+| POST | `/push/devices` | register this phone for the current account `{token, kinds: {priceAlerts, trades, orders, balance}}`; `token` is an Expo push token |
+| POST | `/push/devices/remove` | stop push to `{token}` |
+| POST | `/push/test` | send a test notification to `{token}`; returns Expo's ticket (`409` when push is off) |
 | WS | `/stream` | live ticks, account, positions, pending orders and new notifications (protocol in `api.py`) |
 
 **Times.** Like MT5 itself, every `time` / `time_msc` field is the trade server's local time written
@@ -78,12 +82,21 @@ server's success codes (10008 placed, 10009 done, 10010 partially done) count as
 **Alerts and notifications.** A background task checks price alerts and looks for new deals and
 pending-order changes every second, whether or not an app is connected. They are stored in `GATEWAY_DATA_DIR` (default `apps/gateway/data`, git-ignored).
 
+**Remote push.** Each new notification is also sent, through Expo's push service
+(`exp.host`), to the phones registered for its account that chose its kind. Up to 100 messages per
+request; network errors, 429 and 5xx are retried with backoff; delivery receipts are checked 15
+minutes later, and phones Expo reports as `DeviceNotRegistered` are dropped. Settings in `.env`:
+`GATEWAY_PUSH` (`on` / `off`), `GATEWAY_PUSH_CONTENT` (`full`: symbol, volume, prices and results;
+`generic`: only the kind of event), `EXPO_ACCESS_TOKEN` (only when the Expo project has enhanced
+push security on; secret). Setting up the app side: [docs/push-setup.md](../../docs/push-setup.md).
+
 ## Tests
 
 ```powershell
 .venv\Scripts\python -m pytest                       # unit tests (stand-in MT5 module, any OS)
 $env:MT5_LIVE_TEST="1"; .venv\Scripts\python -m pytest tests/test_live_terminal.py
 $env:MT5_LIVE_TRADE="1"                              # additionally place / modify / close demo orders
+$env:PUSH_LIVE_TEST="1"; .venv\Scripts\python -m pytest tests/test_live_push.py   # Expo's push API, invalid token only
 ```
 
 Live tests use whatever account the terminal is logged into (or `MT5_TEST_LOGIN` /

@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from .config import Settings
 from .notify import Monitor, Store
+from .push import TOKEN_PATTERN, PushSender, mask
 from .terminal import NotFound, Terminal, TerminalError, TradeRejected
 from .trading import InvalidOrder, OrderType
 
@@ -70,6 +71,22 @@ class AlertPatch(BaseModel):
     enabled: bool | None = None
 
 
+class PushKinds(BaseModel):
+    priceAlerts: bool = True
+    trades: bool = True
+    orders: bool = True
+    balance: bool = True
+
+
+class DeviceIn(BaseModel):
+    token: str = Field(pattern=TOKEN_PATTERN, max_length=200, description="Expo push token of the phone")
+    kinds: PushKinds = PushKinds()
+
+
+class TestPushIn(BaseModel):
+    token: str = Field(pattern=TOKEN_PATTERN, max_length=200)
+
+
 class ReadIn(BaseModel):
     ids: list[int] | None = Field(default=None, description="Omit to mark every notification read")
 
@@ -103,6 +120,9 @@ def _date_range(date_from: datetime | None, date_to: datetime | None) -> tuple[d
 def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool = True) -> FastAPI:
     store = Store(settings.data_dir / "notifications.json" if settings.data_dir else None)
     monitor = Monitor(terminal, store)
+    push = PushSender(store, content=settings.push_content, access_token=settings.expo_access_token)
+    if settings.push_enabled:
+        monitor.listen(push.enqueue)
 
     async def run_monitor() -> None:
         while True:
@@ -117,16 +137,21 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
         if manage_terminal:
             terminal.start()
         watcher = asyncio.create_task(run_monitor()) if settings.monitor_interval_s > 0 else None
+        if settings.push_enabled:
+            push.start()
         try:
             yield
         finally:
             if watcher:
                 watcher.cancel()
+            if settings.push_enabled:
+                push.stop()
             if manage_terminal:
                 terminal.stop()
 
     app = FastAPI(title="MT5 gateway", version="0.1.0", lifespan=lifespan)
     app.state.monitor = monitor
+    app.state.push = push
     bearer = HTTPBearer(auto_error=False)
 
     def token_ok(token: str | None) -> bool:
@@ -317,6 +342,32 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
     @app.delete("/notifications", dependencies=auth, status_code=204)
     def clear_notifications() -> None:
         store.clear(monitor.current_login())
+
+    # -- remote push ------------------------------------------------------------------------
+
+    @app.get("/push/devices", dependencies=auth)
+    def push_devices() -> dict[str, Any]:
+        devices = store.devices(monitor.current_login())
+        return {
+            "enabled": settings.push_enabled,
+            "content": settings.push_content,
+            "devices": [{"token": mask(d["token"]), "kinds": d["kinds"], "registered": d["registered"]} for d in devices],
+        }
+
+    @app.post("/push/devices", dependencies=auth, status_code=204)
+    def register_push_device(body: DeviceIn) -> None:
+        store.register_device(body.token, monitor.current_login(), body.kinds.model_dump())
+
+    # Tokens travel in request bodies, never in paths, so they stay out of access logs.
+    @app.post("/push/devices/remove", dependencies=auth, status_code=204)
+    def unregister_push_device(body: TestPushIn) -> None:
+        store.remove_devices({body.token})
+
+    @app.post("/push/test", dependencies=auth)
+    def test_push(body: TestPushIn) -> dict[str, Any]:
+        if not settings.push_enabled:
+            raise HTTPException(status_code=409, detail="Remote push is switched off on the gateway (GATEWAY_PUSH).")
+        return push.send_test(body.token)
 
     # -- live stream ------------------------------------------------------------------------
 

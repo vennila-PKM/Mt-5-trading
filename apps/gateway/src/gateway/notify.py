@@ -23,6 +23,9 @@ from .terminal import Terminal, TerminalError
 
 log = logging.getLogger(__name__)
 
+SINCE_GRACE_MS = 5000
+"""Deals this much older than the start of watching still count as new (clock and stamp jitter)."""
+
 MAX_NOTIFICATIONS = 500
 """Per account; the oldest are dropped first."""
 
@@ -57,7 +60,7 @@ class Store:
     def __init__(self, path: Path | None):
         self._path = path
         self._lock = threading.RLock()
-        self._data: dict[str, Any] = {"next_id": 1, "alerts": [], "notifications": []}
+        self._data: dict[str, Any] = {"next_id": 1, "alerts": [], "notifications": [], "devices": [], "watch": {}}
         if path is not None and path.is_file():
             try:
                 loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -171,6 +174,43 @@ class Store:
             self._data["notifications"] = [n for n in self._data["notifications"] if n["login"] != login]
             self._save()
 
+    # -- what the monitor has already reported ------------------------------------------------
+
+    def watch_state(self, login: int) -> dict[str, Any] | None:
+        """{"since": server ms when watching began (or None), "seen": deal tickets already reported}."""
+        with self._lock:
+            state = self._data["watch"].get(str(login))
+            return {"since": state.get("since"), "seen": list(state.get("seen", []))} if state else None
+
+    def save_watch_state(self, login: int, since: int | None, seen: set[int]) -> None:
+        with self._lock:
+            self._data["watch"][str(login)] = {"since": since, "seen": sorted(seen)}
+            self._save()
+
+    # -- phones registered for remote push ----------------------------------------------------
+
+    def register_device(self, token: str, login: int, kinds: dict[str, bool]) -> dict[str, Any]:
+        """A phone's push token follows the account it last registered for: one entry per token."""
+        with self._lock:
+            device = {"token": token, "login": login, "kinds": dict(kinds), "registered": now_ms()}
+            self._data["devices"] = [d for d in self._data["devices"] if d["token"] != token] + [device]
+            self._save()
+            return dict(device)
+
+    def devices(self, login: int) -> list[dict[str, Any]]:
+        with self._lock:
+            return [dict(d) for d in self._data["devices"] if d["login"] == login]
+
+    def remove_devices(self, tokens: set[str]) -> int:
+        """Forget these push tokens (unregistered by the phone, or reported gone by the push service)."""
+        with self._lock:
+            before = len(self._data["devices"])
+            self._data["devices"] = [d for d in self._data["devices"] if d["token"] not in tokens]
+            removed = before - len(self._data["devices"])
+            if removed:
+                self._save()
+            return removed
+
 
 def _fmt(value: float, digits: int) -> str:
     return f"{value:.{digits}f}"
@@ -190,6 +230,7 @@ class Monitor:
         self._listeners: list[Callable[[dict[str, Any]], None]] = []
         self._login: int | None = None
         self._seen_deals: set[int] = set()
+        self._since: int | None = None
         self._orders: dict[int, Any] = {}
         self._digits: dict[str, int] = {}
 
@@ -216,7 +257,9 @@ class Monitor:
         return int(self.terminal.account()["login"])
 
     def check(self) -> None:
-        """One pass. The first pass for an account only records what exists, so history is not replayed."""
+        """One pass. The first time an account is watched, what exists is only recorded, so history is
+        not replayed. What was reported is kept in the store, so a restart does not repeat it, and deals
+        made while the gateway was stopped are reported when it runs again."""
         with self.terminal.lock:
             self._check()
 
@@ -234,16 +277,19 @@ class Monitor:
                 self._check_alerts(login)
             return
         orders = {int(o.ticket): o for o in raw_orders}
+        current = {int(d.ticket) for d in deals}
         if login != self._login:
             self._login = login
-            self._seen_deals = {int(d.ticket) for d in deals}
-            self._orders = orders
             self._digits.clear()
+            self._orders = orders  # pending orders are compared from now on
+            state = self.store.watch_state(login)
+            if state is None:  # first time this account is watched: report nothing that exists
+                self._since = self.terminal.server_time_msc()
+                self._seen_deals = current
+                self.store.save_watch_state(login, self._since, current)
+            else:
+                self._since, self._seen_deals = state["since"], set(state["seen"])
         else:
-            for deal in deals:
-                if int(deal.ticket) not in self._seen_deals:
-                    self._deal_event(deal, currency)
-            self._seen_deals = {int(d.ticket) for d in deals}
             for ticket, order in orders.items():
                 if ticket not in self._orders:
                     self._order_placed(order)
@@ -251,7 +297,22 @@ class Monitor:
                 if ticket not in orders:
                     self._order_removed(order)
             self._orders = orders
+        for deal in deals:
+            if int(deal.ticket) in self._seen_deals or self._before_watching(deal):
+                continue
+            self._deal_event(deal, currency)
+        if current != self._seen_deals:
+            self._seen_deals = current
+            self.store.save_watch_state(login, self._since, current)
         self._check_alerts(login)
+
+    def _before_watching(self, deal: Any) -> bool:
+        """Deals older than the start of watching are history, even if a first look at the terminal's
+        history missed them (it can come back incomplete right after the gateway connects)."""
+        if self._since is None:
+            return False
+        stamp = int(getattr(deal, "time_msc", 0) or int(deal.time) * 1000)
+        return stamp < self._since - SINCE_GRACE_MS
 
     # -- trade events -----------------------------------------------------------------------
 

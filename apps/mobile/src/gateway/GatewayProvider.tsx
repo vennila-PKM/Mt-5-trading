@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { initPhoneNotifications, presentOnPhone } from '@/lib/phoneNotifications';
+import { attachPushGateway, detachPushGateway, initPhoneNotifications, presentOnPhone, syncRemotePush } from '@/lib/phoneNotifications';
 
 import { GatewayClient } from './client';
 import { NotificationStore } from './notifications';
@@ -75,6 +75,11 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
   }, [setKnown]);
 
   const client = useMemo(() => (config ? new GatewayClient(config.url, config.token) : null), [config]);
+
+  // This phone's remote push registration follows the configured gateway.
+  useEffect(() => {
+    attachPushGateway(client).catch(() => undefined);
+  }, [client]);
 
   const remember = useCallback(
     async (acc: Account) => {
@@ -159,8 +164,9 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
   const accountKey = account ? `${account.login}@${account.server}` : null;
   useEffect(() => {
     if (account) remember(account).catch(() => undefined);
-    // Alerts and notifications belong to the account.
+    // Alerts, notifications and push registrations belong to the account.
     if (account) refreshUnread().catch(() => undefined);
+    if (account) syncRemotePush().catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountKey, remember]);
 
@@ -177,6 +183,7 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
       notifications,
       refreshUnread,
       async saveConfig(next) {
+        await detachPushGateway();
         await storage.saveConfig(next);
         applyAccount(null);
         quotes.clear();
@@ -185,6 +192,7 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
         setConfig(next);
       },
       async clearConfig() {
+        await detachPushGateway();
         await storage.clearConfig();
         applyAccount(null);
         quotes.clear();
