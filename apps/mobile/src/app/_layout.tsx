@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 
 import { GatewayProvider } from '@/gateway/GatewayProvider';
+import { settings } from '@/lib/settings';
 import { usePalette } from '@/theme/colors';
 
 /** Tapping a phone notification opens the notification list. */
@@ -19,6 +20,9 @@ function useOpenTappedNotification() {
 export default function RootLayout() {
   const c = usePalette();
   useOpenTappedNotification();
+  useEffect(() => {
+    settings.load();
+  }, []);
   return (
     <GatewayProvider>
       <StatusBar style="auto" />
@@ -41,6 +45,8 @@ export default function RootLayout() {
         <Stack.Screen name="notifications/settings" options={{ title: 'Phone notifications' }} />
         <Stack.Screen name="alerts/index" options={{ title: 'Price alerts' }} />
         <Stack.Screen name="alerts/edit" options={{ title: 'Price alert' }} />
+        <Stack.Screen name="settings/chart" options={{ title: 'Chart settings' }} />
+        <Stack.Screen name="settings/trading" options={{ title: 'Trading settings' }} />
         <Stack.Screen name="trade/new" options={{ title: 'New order' }} />
         <Stack.Screen name="trade/position/[ticket]" options={{ title: 'Position' }} />
         <Stack.Screen name="trade/order/[ticket]" options={{ title: 'Order' }} />

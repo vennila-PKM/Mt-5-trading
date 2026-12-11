@@ -48,7 +48,7 @@ Every route except `GET /health` needs `Authorization: Bearer <GATEWAY_API_TOKEN
 | POST | `/orders` | place a market or pending order |
 | PATCH / DELETE | `/orders/{ticket}` | modify / cancel a pending order |
 | PATCH | `/positions/{ticket}` | set stop loss / take profit |
-| POST | `/positions/{ticket}/close` | close in full, or in part with `{volume}` |
+| POST | `/positions/{ticket}/close` | close in full, or in part with `{volume}`; optional `{deviation}` in points overrides `GATEWAY_DEVIATION_POINTS` |
 | GET | `/history/deals`, `/history/orders` | `?from=&to=` (ISO dates, UTC; default last 30 days) |
 | GET / POST | `/alerts` | price alerts of the current account; create with `{symbol, field: bid\|ask, condition: above\|below, price, comment}` (fires once, then switches off) |
 | PATCH / DELETE | `/alerts/{id}` | change or delete an alert; `{enabled: true}` re-arms a fired one |

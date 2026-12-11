@@ -350,10 +350,12 @@ class Terminal:
     def _pending(self, ticket: int) -> Any:
         return self._find("orders_get", ticket=ticket, what=f"order {ticket}")[0]
 
-    def close_request(self, ticket: int, volume: float | None = None) -> dict[str, Any]:
+    def close_request(self, ticket: int, volume: float | None = None, deviation: int | None = None) -> dict[str, Any]:
         position = self._position(ticket)
         symbol, tick = self._symbol_and_tick(position.symbol)
-        return trading.build_close(self.mt5, symbol, tick, position, volume=volume, deviation=self._deviation)
+        return trading.build_close(
+            self.mt5, symbol, tick, position, volume=volume, deviation=self._deviation if deviation is None else deviation
+        )
 
     def position_stops_request(self, ticket: int, sl: float, tp: float) -> dict[str, Any]:
         return trading.build_position_stops(self.mt5, self._position(ticket), sl=sl, tp=tp)

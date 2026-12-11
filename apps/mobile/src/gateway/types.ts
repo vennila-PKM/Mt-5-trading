@@ -32,6 +32,11 @@ export interface TerminalInfo {
   /** The terminal's Algo Trading switch. Off means the trade server refuses orders from the gateway. */
   trade_allowed: boolean;
   name: string;
+  /** Terminal build number. */
+  build: number;
+  company: string;
+  /** Last ping to the trade server, microseconds. */
+  ping_last: number;
 }
 
 export interface GatewayStatus {
@@ -158,6 +163,8 @@ export interface OrderRequest {
   stoplimit?: number;
   sl?: number;
   tp?: number;
+  /** Maximum slippage in points for market orders; omitted uses the gateway's setting. */
+  deviation?: number;
   comment?: string;
 }
 
