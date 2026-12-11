@@ -225,6 +225,30 @@ export interface PriceAlert {
   triggered: number | null;
 }
 
+/** Which notification kinds a phone wants as remote push. */
+export interface PushKinds {
+  priceAlerts: boolean;
+  trades: boolean;
+  orders: boolean;
+  balance: boolean;
+}
+
+/** GET /push/devices: the gateway's push setup and this account's phones (tokens shortened). */
+export interface PushStatus {
+  enabled: boolean;
+  /** 'generic' keeps symbols, prices and results out of push messages. */
+  content: 'full' | 'generic';
+  devices: { token: string; kinds: PushKinds; registered: number }[];
+}
+
+/** Expo's answer for one push message. */
+export interface PushTicket {
+  status: 'ok' | 'error';
+  id?: string;
+  message?: string;
+  details?: { error?: string };
+}
+
 export interface PriceAlertInput {
   symbol: string;
   field: AlertField;

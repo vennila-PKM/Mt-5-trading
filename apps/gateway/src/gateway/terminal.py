@@ -189,6 +189,11 @@ class Terminal:
                 self._offset_s = int(offset)
         return self._offset_s
 
+    def server_time_msc(self) -> int | None:
+        """The trade server's clock now, in milliseconds as MT5 stamps deals; None while the offset is unknown."""
+        offset = self.server_offset_s()
+        return None if offset is None else int((self._clock() + offset) * 1000)
+
     def to_server_time(self, value: datetime) -> datetime:
         """A UTC time on the trade server's clock, as MT5 history functions expect."""
         return value + timedelta(seconds=self.server_offset_s() or 0)

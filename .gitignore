@@ -12,6 +12,10 @@ node_modules/
 *.p12
 *.keystore
 *.mobileprovision
+# Firebase / Google service-account keys (google-services.json itself is not secret)
+*firebase-adminsdk*.json
+*service-account*.json
+*service_account*.json
 
 # build output
 dist/

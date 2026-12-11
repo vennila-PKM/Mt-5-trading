@@ -88,6 +88,40 @@ def test_price_alerts_still_checked_while_history_is_unavailable(client, app, mt
     assert [t for t, _ in titles(client)] == ["Price alert: EURUSD"]
 
 
+def test_incomplete_first_look_at_history_does_not_replay_it(client, app, mt5):
+    # Right after connecting, the terminal can answer with less history than it has.
+    old = [deal(1, time=1_699_990_000), deal(2, entry=1, profit=5.0, time=1_699_990_100)]
+    check(app)  # sees no deals at all
+    mt5.deal_list = old
+    check(app)
+    assert titles(client) == []
+    mt5.deal_list = old + [deal(3, time=1_700_000_000)]  # made now
+    check(app)
+    assert titles(client) == [("Position opened", "Buy 0.1 EURUSD at 1.08500")]
+
+
+def test_restart_does_not_repeat_reported_deals_but_catches_up(mt5, tmp_path):
+    settings = Settings(api_token=TOKEN, quote_interval_s=0.01, monitor_interval_s=0, data_dir=tmp_path)
+
+    def run() -> tuple:
+        app = create_app(Terminal(mt5, clock=lambda: 1_700_000_000.0), settings)
+        return app, TestClient(app)
+
+    app, client = run()
+    with client:
+        mt5.deal_list = [deal(1)]
+        check(app)  # baseline
+        mt5.deal_list = [deal(1), deal(2, entry=1, type=1, profit=3.0)]
+        check(app)
+        assert [t for t, _ in titles(client)] == ["Position closed"]
+    mt5.deal_list = [deal(1), deal(2, entry=1, type=1, profit=3.0), deal(3)]  # while the gateway is stopped
+    app, client = run()
+    with client:
+        check(app)
+        check(app)
+        assert [t for t, _ in titles(client)] == ["Position closed", "Position opened"]
+
+
 def test_deals_become_notifications(client, app, mt5):
     check(app)
     mt5.deal_list = [
