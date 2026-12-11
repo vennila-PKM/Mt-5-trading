@@ -70,6 +70,7 @@ export default function SymbolDetailsScreen() {
             {symbol.visible ? (
               <Button title="New order" onPress={() => router.push({ pathname: '/trade/new', params: { symbol: name } })} />
             ) : null}
+            <Button title="Market depth" variant="secondary" onPress={() => router.push({ pathname: '/depth/[name]', params: { name } })} />
           </View>
 
           <SectionHeader title="Today" />

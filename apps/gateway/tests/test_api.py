@@ -58,6 +58,33 @@ def test_rates_are_plain_json(client):
     assert client.get("/symbols/EURUSD/rates?timeframe=H7", headers=AUTH).status_code == 422
 
 
+def test_market_book_levels_and_release(client, mt5):
+    res = client.get("/symbols/EURUSD/book", headers=AUTH)
+    assert res.status_code == 200
+    book = res.json()
+    assert book["available"] is True
+    assert [(level["type"], level["price"]) for level in book["levels"]] == [
+        (1, 1.0853), (1, 1.08525), (2, 1.0852), (2, 1.08515),
+    ]
+    assert set(book["levels"][0]) == {"type", "price", "volume", "volume_dbl"}
+    assert "EURUSD" in mt5.book_subscribed
+    assert client.delete("/symbols/EURUSD/book", headers=AUTH).status_code == 204
+    assert "EURUSD" not in mt5.book_subscribed
+    # Releasing again is harmless.
+    assert client.delete("/symbols/EURUSD/book", headers=AUTH).status_code == 204
+
+
+def test_market_book_unavailable_is_not_an_error(client):
+    # The broker publishes no depth for GBPUSD: the package fails yet reports "Success".
+    res = client.get("/symbols/GBPUSD/book", headers=AUTH)
+    assert res.status_code == 200
+    assert res.json() == {"available": False, "levels": []}
+
+
+def test_market_book_unknown_symbol_is_404(client):
+    assert client.get("/symbols/NOPE/book", headers=AUTH).status_code == 404
+
+
 def test_market_order_is_checked_then_sent(client, mt5):
     res = client.post("/orders", headers=AUTH, json={"symbol": "EURUSD", "type": "buy", "volume": 0.1, "sl": 1.08})
     assert res.status_code == 200

@@ -9,7 +9,9 @@
   Servers are entered by name or chosen from a configured list.
 - **News, internal mail and MetaQuotes ID push notifications** are not exposed by the supported
   APIs. Notifications will be the app's own (price and trade alerts); news needs a separate source.
-- **Market depth** works only for symbols whose broker publishes depth data.
+- **Market depth** works only for symbols whose broker publishes depth data. The package gives no
+  reason when a symbol has none (it fails while reporting success), so the app can only say the
+  broker does not publish it.
 - **One account per terminal.** The package drives one terminal per process, so a gateway process
   serves one logged-in account at a time. Many simultaneous users need one terminal and gateway
   worker per account.
@@ -53,6 +55,17 @@
   visible range; the scale does not stretch to include them.
 - **Pinch zoom** is checked by unit tests of the zoom maths; the Android emulator's input tool sends
   only single touches, so the two-finger gesture itself has not been tried on a device yet.
+
+## Market depth
+
+- **Refreshed by polling.** The package has no depth callbacks, so the app asks the gateway twice a
+  second while the screen is open, and the gateway releases the terminal's subscription when the
+  screen closes. Changes between two refreshes are not seen.
+- **Volumes are shown as the broker sends them**, without conversion to lots (MetaQuotes-Demo sends
+  forex depth in units of the base currency).
+- **The book and the quote are separate feeds.** The book's best prices can differ from the bid / ask
+  quote for a moment, so the screen shows the quote spread and the book spread separately.
+- **Not built:** placing or modifying orders from the ladder (one-click trading from depth).
 
 ## Development environment
 

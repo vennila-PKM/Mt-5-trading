@@ -68,6 +68,27 @@ def test_symbol_list_and_spec(client):
     assert spec["digits"] > 0 and spec["volumeMin"] > 0 and spec["contractSize"] > 0
 
 
+def test_market_book(client):
+    """Depth arrives shortly after the first request subscribes; sells sit above buys."""
+    book = {"available": True, "levels": []}
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        book = client.get(f"/symbols/{SYMBOL}/book", headers=AUTH).json()
+        if not book["available"] or book["levels"]:
+            break
+        time.sleep(0.25)
+    if not book["available"]:
+        pytest.skip(f"the broker publishes no market depth for {SYMBOL}")
+    levels = book["levels"]
+    assert levels, "no depth levels within 5 s"
+    assert {level["type"] for level in levels} <= {1, 2, 3, 4}
+    sells = [level["price"] for level in levels if level["type"] == 1]
+    buys = [level["price"] for level in levels if level["type"] == 2]
+    if sells and buys:
+        assert min(sells) >= max(buys)
+    assert client.delete(f"/symbols/{SYMBOL}/book", headers=AUTH).status_code == 204
+
+
 def test_live_tick(client):
     tick = client.get(f"/symbols/{SYMBOL}/tick", headers=AUTH).json()
     assert tick["ask"] >= tick["bid"] > 0
