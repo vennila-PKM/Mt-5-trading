@@ -41,7 +41,11 @@ interface Props {
   onViewportChange(v: Viewport): void;
   /** Current bid, drawn as a line with a tag on the price axis. */
   bid?: number;
+  /** Current ask, drawn as a second line when given. */
+  ask?: number;
   levels?: ChartLevel[];
+  /** What is drawn besides the bars: grid and OHLC line on, volumes off unless set. */
+  display?: { grid?: boolean; ohlc?: boolean; volumes?: boolean };
   /** Called when the view nears the oldest loaded bar, to load older bars. */
   onNearStart?(): void;
 }
@@ -52,6 +56,10 @@ const LONG_PRESS_MS = 350;
 const MOVE_SLOP = 6;
 /** Price labels above this y would run into the OHLC line. */
 const LABEL_TOP = 30;
+/** Share of the plot height given to the volume strip when volumes are shown. */
+const VOLUME_SHARE = 0.18;
+/** Height of a price tag on the axis. */
+const TAG_HEIGHT = 18;
 
 function touchDistance(e: GestureResponderEvent): number {
   const [a, b] = e.nativeEvent.touches;
@@ -63,12 +71,17 @@ function touchDistance(e: GestureResponderEvent): number {
  * Price chart drawn with Skia: candles, OHLC bars or a close line, grid, bid line and trade
  * levels. Drag to scroll, pinch to zoom, press and hold for a crosshair.
  */
-export function PriceChart({ bars, digits, timeframe, type, viewport, onViewportChange, bid, levels = [], onNearStart }: Props) {
+export function PriceChart({ bars, digits, timeframe, type, viewport, onViewportChange, bid, ask, levels = [], display = {}, onNearStart }: Props) {
+  const showGrid = display.grid ?? true;
+  const showOhlc = display.ohlc ?? true;
+  const showVolumes = display.volumes ?? false;
   const c = usePalette();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [crosshair, setCrosshair] = useState<{ x: number; y: number } | null>(null);
   const plotW = Math.max(0, size.width - AXIS_WIDTH);
   const plotH = Math.max(0, size.height - TIME_AXIS_HEIGHT);
+  /** Height of the price area; the volume strip, when shown, takes the rest of the plot. */
+  const priceH = showVolumes ? Math.round(plotH * (1 - VOLUME_SHARE)) : plotH;
 
   // Gesture state lives in a ref and changes only inside the touch handlers below. The
   // handlers are recreated each render, so they always see the current props.
@@ -167,13 +180,30 @@ export function PriceChart({ bars, digits, timeframe, type, viewport, onViewport
     if (nearStart) onNearStart?.();
   }, [nearStart, n, onNearStart]);
 
-  const range = priceRange(visible, bid !== undefined && viewport.offset < 1 ? [bid] : []);
+  const live = [bid, ask].filter((p): p is number => p !== undefined);
+  const range = priceRange(visible, viewport.offset < 1 ? live : []);
   const fmt = (p: number) => formatPrice(p, digits);
 
   const drawing = useMemo(() => {
-    if (!range || plotW <= 0 || plotH <= 0) return null;
-    const y = (p: number) => priceToY(p, range, plotH);
+    if (!range || plotW <= 0 || priceH <= 0) return null;
+    const y = (p: number) => priceToY(p, range, priceH);
     const body = Math.max(1, viewport.spacing * 0.7);
+    // Tick volumes, scaled to the largest visible one.
+    let volUp = '';
+    let volDown = '';
+    const stripH = plotH - priceH - 4;
+    if (showVolumes && stripH > 0) {
+      let maxVolume = 0;
+      for (let i = start; i < end; i++) maxVolume = Math.max(maxVolume, bars[i]!.tick_volume);
+      for (let i = start; maxVolume > 0 && i < end; i++) {
+        const b = bars[i]!;
+        const x = barX(i, n, viewport, plotW);
+        const h = Math.max(1, (b.tick_volume / maxVolume) * stripH);
+        const rect = `M${x - body / 2} ${plotH - h}H${x + body / 2}V${plotH}H${x - body / 2}Z`;
+        if (b.close >= b.open) volUp += rect;
+        else volDown += rect;
+      }
+    }
     let up = '';
     let down = '';
     let upLines = '';
@@ -206,25 +236,31 @@ export function PriceChart({ bars, digits, timeframe, type, viewport, onViewport
         if (viewport.spacing >= 3) down += rect;
       }
     }
-    return { up, down, upLines, downLines, line };
-  }, [bars, start, end, n, viewport, plotW, plotH, range?.min, range?.max, type]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { up, down, upLines, downLines, line, volUp, volDown };
+  }, [bars, start, end, n, viewport, plotW, plotH, priceH, range?.min, range?.max, type, showVolumes]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const priceTicks = range ? niceTicks(range.min, range.max, Math.max(2, Math.floor(plotH / 56))) : [];
+  const priceTicks = range ? niceTicks(range.min, range.max, Math.max(2, Math.floor(priceH / 56))) : [];
   const timeTicks = timeLabelIndexes(start, end, viewport.spacing, 96);
 
   const crossBar = crosshair ? barAtX(crosshair.x, n, viewport, plotW) : -1;
   const infoBar = crossBar >= 0 ? bars[crossBar] : bars[n - 1];
   const crossX = crossBar >= 0 ? barX(crossBar, n, viewport, plotW) : null;
-  const crossY = crosshair && range ? Math.min(plotH, Math.max(0, crosshair.y)) : null;
+  const crossY = crosshair && range ? Math.min(priceH, Math.max(0, crosshair.y)) : null;
 
   const inPlot = (p: number) => range !== null && p >= range.min && p <= range.max;
   // Axis labels are left out where they would be clipped, sit under the OHLC line, or be
   // covered by the bid or crosshair tag.
-  const tagYs = [bid !== undefined && inPlot(bid) && range ? priceToY(bid, range, plotH) : null, crossY].filter((y) => y !== null);
+  const liveY = (p: number | undefined) => (p !== undefined && inPlot(p) && range ? priceToY(p, range, priceH) : null);
+  const bidY = liveY(bid);
+  const askY = liveY(ask);
+  // The ask is never below the bid; when their tags would overlap, the ask tag sits just above.
+  const askTagY = askY !== null && bidY !== null ? Math.min(askY, bidY - TAG_HEIGHT) : askY;
+  const tagYs = [bidY, askTagY, crossY].filter((y) => y !== null);
+  const labelTop = showOhlc ? LABEL_TOP : 8;
   const axisLabels = range
     ? priceTicks.filter((p) => {
-        const y = priceToY(p, range, plotH);
-        return y >= LABEL_TOP && y <= plotH - 8 && tagYs.every((t) => Math.abs(y - t) > 18);
+        const y = priceToY(p, range, priceH);
+        return y >= labelTop && y <= priceH - 8 && tagYs.every((t) => Math.abs(y - t) > 18);
       })
     : [];
 
@@ -241,18 +277,18 @@ export function PriceChart({ bars, digits, timeframe, type, viewport, onViewport
       onResponderTerminate={endGesture}
     >
       <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-        {range
+        {range && showGrid
           ? priceTicks.map((p) => (
               <Line
                 key={`g${p}`}
-                p1={vec(0, priceToY(p, range, plotH))}
-                p2={vec(plotW, priceToY(p, range, plotH))}
+                p1={vec(0, priceToY(p, range, priceH))}
+                p2={vec(plotW, priceToY(p, range, priceH))}
                 color={c.border}
                 strokeWidth={1}
               />
             ))
           : null}
-        {timeTicks.map((i) => (
+        {(showGrid ? timeTicks : []).map((i) => (
           <Line
             key={`t${i}`}
             p1={vec(barX(i, n, viewport, plotW), 0)}
@@ -263,9 +299,12 @@ export function PriceChart({ bars, digits, timeframe, type, viewport, onViewport
         ))}
         <Line p1={vec(plotW, 0)} p2={vec(plotW, plotH)} color={c.border} strokeWidth={1} />
         <Line p1={vec(0, plotH)} p2={vec(size.width, plotH)} color={c.border} strokeWidth={1} />
+        {showVolumes ? <Line p1={vec(0, priceH)} p2={vec(plotW, priceH)} color={c.border} strokeWidth={1} /> : null}
 
         {drawing ? (
           <>
+            {drawing.volUp ? <Path path={drawing.volUp} color={c.up} opacity={0.45} /> : null}
+            {drawing.volDown ? <Path path={drawing.volDown} color={c.down} opacity={0.45} /> : null}
             {drawing.line ? <Path path={drawing.line} color={c.accent} style="stroke" strokeWidth={1.5} /> : null}
             {drawing.upLines ? <Path path={drawing.upLines} color={c.up} style="stroke" strokeWidth={1} /> : null}
             {drawing.downLines ? <Path path={drawing.downLines} color={c.down} style="stroke" strokeWidth={1} /> : null}
@@ -280,8 +319,8 @@ export function PriceChart({ bars, digits, timeframe, type, viewport, onViewport
               .map((l) => (
                 <Line
                   key={l.key}
-                  p1={vec(0, priceToY(l.price, range, plotH))}
-                  p2={vec(plotW, priceToY(l.price, range, plotH))}
+                  p1={vec(0, priceToY(l.price, range, priceH))}
+                  p2={vec(plotW, priceToY(l.price, range, priceH))}
                   color={l.color}
                   strokeWidth={1}
                 >
@@ -289,9 +328,8 @@ export function PriceChart({ bars, digits, timeframe, type, viewport, onViewport
                 </Line>
               ))
           : null}
-        {range && bid !== undefined && inPlot(bid) ? (
-          <Line p1={vec(0, priceToY(bid, range, plotH))} p2={vec(plotW, priceToY(bid, range, plotH))} color={c.textMuted} strokeWidth={1} />
-        ) : null}
+        {bidY !== null ? <Line p1={vec(0, bidY)} p2={vec(plotW, bidY)} color={c.textMuted} strokeWidth={1} /> : null}
+        {askY !== null ? <Line p1={vec(0, askY)} p2={vec(plotW, askY)} color={c.up} strokeWidth={1} /> : null}
 
         {crossX !== null && crossY !== null ? (
           <>
@@ -316,7 +354,7 @@ export function PriceChart({ bars, digits, timeframe, type, viewport, onViewport
                   styles.axisText,
                   {
                     color: c.textMuted,
-                    top: priceToY(p, range, plotH) - 8,
+                    top: priceToY(p, range, priceH) - 8,
                     left: plotW + 6,
                   },
                 ]}
@@ -356,7 +394,7 @@ export function PriceChart({ bars, digits, timeframe, type, viewport, onViewport
                     {
                       color: l.color,
                       backgroundColor: c.background,
-                      top: priceToY(l.price, range, plotH) - 16,
+                      top: priceToY(l.price, range, priceH) - 16,
                     },
                   ]}
                 >
@@ -364,20 +402,11 @@ export function PriceChart({ bars, digits, timeframe, type, viewport, onViewport
                 </Text>
               ))
           : null}
-        {range && bid !== undefined && inPlot(bid) ? (
-          <Text
-            style={[
-              styles.tag,
-              {
-                backgroundColor: c.textMuted,
-                color: c.background,
-                top: priceToY(bid, range, plotH) - 9,
-                left: plotW + 1,
-              },
-            ]}
-          >
-            {fmt(bid)}
-          </Text>
+        {bid !== undefined && bidY !== null ? (
+          <Text style={[styles.tag, { backgroundColor: c.textMuted, color: c.background, top: bidY - 9, left: plotW + 1 }]}>{fmt(bid)}</Text>
+        ) : null}
+        {ask !== undefined && askTagY !== null ? (
+          <Text style={[styles.tag, { backgroundColor: c.up, color: '#FFFFFF', top: askTagY - 9, left: plotW + 1 }]}>{fmt(ask)}</Text>
         ) : null}
 
         {/* Crosshair tags */}
@@ -393,7 +422,7 @@ export function PriceChart({ bars, digits, timeframe, type, viewport, onViewport
               },
             ]}
           >
-            {fmt(yToPrice(crossY, range, plotH))}
+            {fmt(yToPrice(crossY, range, priceH))}
           </Text>
         ) : null}
         {crossX !== null && crossBar >= 0 ? (
@@ -414,7 +443,7 @@ export function PriceChart({ bars, digits, timeframe, type, viewport, onViewport
         ) : null}
 
         {/* OHLC of the bar under the crosshair, else the newest */}
-        {infoBar ? (
+        {showOhlc && infoBar ? (
           <Text style={[styles.info, { color: c.textMuted }]} numberOfLines={1}>
             O {fmt(infoBar.open)} H {fmt(infoBar.high)} L {fmt(infoBar.low)} C {fmt(infoBar.close)}
           </Text>

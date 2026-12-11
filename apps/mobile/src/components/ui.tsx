@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Pressable,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -171,7 +172,29 @@ export function EmptyState({ title, message, action }: { title: string; message:
   );
 }
 
+/** A setting with an on / off switch. */
+export function SwitchRow(props: { title: string; subtitle?: string; value: boolean; disabled?: boolean; onChange(on: boolean): void }) {
+  const c = usePalette();
+  return (
+    <View style={[styles.switchRow, { borderBottomColor: c.border }]}>
+      <View style={styles.switchText}>
+        <Text style={[styles.rowTitle, { color: props.disabled ? c.textMuted : c.text }]}>{props.title}</Text>
+        {props.subtitle ? <Text style={[styles.rowSubtitle, { color: c.textMuted }]}>{props.subtitle}</Text> : null}
+      </View>
+      <Switch
+        accessibilityLabel={props.title}
+        value={props.value}
+        disabled={props.disabled}
+        onValueChange={props.onChange}
+        trackColor={{ true: c.accent, false: c.border }}
+      />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  switchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, gap: 12 },
+  switchText: { flex: 1, gap: 2 },
   sectionHeader: { fontSize: 12, fontWeight: '600', letterSpacing: 0.6, paddingHorizontal: 16, paddingTop: 20, paddingBottom: 6 },
   card: { marginHorizontal: 16, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 14, gap: 6 },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, gap: 10 },

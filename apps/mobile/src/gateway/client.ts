@@ -172,9 +172,12 @@ export class GatewayClient {
     return this.request('PATCH', `/positions/${ticket}`, { sl, tp });
   }
 
-  /** Close a position in full, or in part when `volume` is given. */
-  closePosition(ticket: number, volume?: number): Promise<TradeResult> {
-    return this.request('POST', `/positions/${ticket}/close`, volume === undefined ? {} : { volume });
+  /** Close a position in full, or in part when `volume` is given; `deviation` caps slippage in points. */
+  closePosition(ticket: number, volume?: number, deviation?: number): Promise<TradeResult> {
+    return this.request('POST', `/positions/${ticket}/close`, {
+      ...(volume !== undefined ? { volume } : {}),
+      ...(deviation !== undefined ? { deviation } : {}),
+    });
   }
 
   modifyOrder(ticket: number, change: { price: number; sl: number; tp: number; stoplimit?: number }): Promise<TradeResult> {

@@ -3,9 +3,10 @@
 A mobile trading terminal for MetaTrader 5 trading accounts, built with React Native (Expo).
 All parts of the project (mobile app, trading gateway, shared code, docs) live in this one repository.
 
-> **Status: early.** The gateway serves accounts, quotes, bars, orders, positions and history from
-> a real MT5 terminal (tested on a demo account). The app's screens for them are **not built yet**:
-> each one says so on the device. See [docs/status.md](docs/status.md).
+> **Status: in development.** Accounts, quotes, charts, trading, history, market depth, price alerts,
+> notifications and settings work end to end against a real MT5 terminal (tested on a demo account).
+> What is not possible or not built yet is listed in [docs/status.md](docs/status.md) and
+> [docs/limitations.md](docs/limitations.md).
 
 This project is not affiliated with or endorsed by MetaQuotes Ltd. "MetaTrader" is a trademark of
 MetaQuotes Ltd. The app uses its own name, icons and visual design.

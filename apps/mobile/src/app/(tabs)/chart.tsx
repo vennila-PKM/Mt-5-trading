@@ -17,6 +17,7 @@ import {
 } from '@mt5/trading-core';
 
 import { PriceChart, type ChartLevel, type ChartType } from '@/components/PriceChart';
+import { QuickTradePanel } from '@/components/QuickTrade';
 import { Button, Chip, EmptyState, ErrorText, ListRow } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
@@ -25,6 +26,7 @@ import { loadChartPrefs, saveChartPrefs, type ChartPrefs } from '@/gateway/stora
 import { useQuote } from '@/gateway/ticks';
 import { usePendingOrders, usePositions } from '@/gateway/trade';
 import type { WatchedSymbol } from '@/gateway/types';
+import { useSettings } from '@/lib/settings';
 import { usePalette } from '@/theme/colors';
 
 const CHART_TYPES: { id: ChartType; label: string }[] = [
@@ -180,6 +182,7 @@ function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: T
   const quote = useQuote(quotes, symbol);
   const positions = usePositions(trade);
   const orders = usePendingOrders(trade);
+  const { chart: display, trading } = useSettings();
   const [bars, setBars] = useState<ChartBar[] | null>(null);
   const [viewport, setViewport] = useState<Viewport>({ spacing: 8, offset: 0 });
   const [error, setError] = useState<string | null>(null);
@@ -256,6 +259,7 @@ function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: T
 
   const levels = useMemo<ChartLevel[]>(() => {
     const out: ChartLevel[] = [];
+    if (!display.tradeLevels) return out;
     for (const p of positions ?? []) {
       if (p.symbol !== symbol) continue;
       const side = positionSide(p.type);
@@ -269,7 +273,7 @@ function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: T
       out.push({ key: `o${o.ticket}`, price: o.price_open, color: c.warning, label: `${t ? ORDER_TYPE_LABELS[t].toLowerCase() : 'order'} ${o.volume_current}` });
     }
     return out;
-  }, [positions, orders, symbol, c]);
+  }, [positions, orders, symbol, c, display.tradeLevels]);
 
   const digits = details?.digits;
 
@@ -298,7 +302,9 @@ function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: T
             viewport={viewport}
             onViewportChange={setViewport}
             bid={quote?.bid}
+            ask={display.askLine ? quote?.ask : undefined}
             levels={levels}
+            display={display}
             onNearStart={loadOlder}
           />
         ) : (
@@ -307,6 +313,7 @@ function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: T
       ) : error ? null : (
         <ActivityIndicator style={styles.loading} />
       )}
+      {trading.oneTap && details ? <QuickTradePanel symbol={details} bid={quote?.bid} ask={quote?.ask} /> : null}
     </View>
   );
 }

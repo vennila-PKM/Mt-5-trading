@@ -51,6 +51,7 @@ class StopsIn(BaseModel):
 
 class CloseIn(BaseModel):
     volume: float | None = Field(default=None, gt=0, description="Omit to close the whole position")
+    deviation: int | None = Field(default=None, ge=0, description="Maximum slippage in points; omit for the gateway default")
 
 
 class AlertIn(BaseModel):
@@ -260,7 +261,8 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
 
     @app.post("/positions/{ticket}/close", dependencies=auth)
     def close_position(ticket: int, body: CloseIn | None = None) -> dict[str, Any]:
-        return terminal.send(terminal.close_request(ticket, body.volume if body else None))
+        body = body or CloseIn()
+        return terminal.send(terminal.close_request(ticket, body.volume, body.deviation))
 
     # -- history ----------------------------------------------------------------------------
 

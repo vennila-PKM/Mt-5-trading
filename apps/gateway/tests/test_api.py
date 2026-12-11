@@ -130,6 +130,10 @@ def test_position_close_partial_and_modify(client, mt5):
     assert mt5.sent[-1]["volume"] == 0.2 and mt5.sent[-1]["position"] == 42
     assert client.post("/positions/42/close", headers=AUTH).status_code == 200
     assert mt5.sent[-1]["volume"] == 0.5
+    assert mt5.sent[-1]["deviation"] == 20  # the gateway default
+    assert client.post("/positions/42/close", headers=AUTH, json={"deviation": 5}).status_code == 200
+    assert mt5.sent[-1]["deviation"] == 5
+    assert client.post("/positions/42/close", headers=AUTH, json={"deviation": -1}).status_code == 422
     assert client.patch("/positions/42", headers=AUTH, json={"sl": 1.07, "tp": 1.1}).status_code == 200
     assert mt5.sent[-1]["action"] == mt5.TRADE_ACTION_SLTP
     assert client.post("/positions/7/close", headers=AUTH).status_code == 404

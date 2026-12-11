@@ -22,6 +22,7 @@ import { useQuote } from '@/gateway/ticks';
 import { usePosition } from '@/gateway/trade';
 import type { Position, SymbolDetails } from '@/gateway/types';
 import { formatMoney, formatProfit, formatServerDateTime } from '@/lib/format';
+import { settings } from '@/lib/settings';
 import { formSpec } from '@/lib/spec';
 import { usePalette } from '@/theme/colors';
 
@@ -131,7 +132,7 @@ function PositionDetails({ position, symbol }: { position: Position; symbol: Sym
           onPress: () =>
             run(
               'close',
-              () => client!.closePosition(position.ticket, partial ? volume : undefined),
+              () => client!.closePosition(position.ticket, partial ? volume : undefined, settings.get().trading.deviation ?? undefined),
               () => {
                 if (!partial) router.back();
               },

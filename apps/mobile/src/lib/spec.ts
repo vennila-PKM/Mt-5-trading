@@ -1,4 +1,12 @@
-import type { SymbolDetails } from '@/gateway/types';
+import { TRADE_MODE_FULL, type SymbolDetails } from '@/gateway/types';
+
+/** Whether the symbol's trade mode lets this side open (SYMBOL_TRADE_MODE: 0 disabled, 1 long only, 2 short only, 3 close only, 4 full). */
+export function sideAllowed(tradeMode: number, side: 'buy' | 'sell'): boolean {
+  if (tradeMode === TRADE_MODE_FULL) return true;
+  if (tradeMode === 1) return side === 'buy';
+  if (tradeMode === 2) return side === 'sell';
+  return false;
+}
 
 /** The symbol properties the order-form rules in trading-core need. */
 export function formSpec(symbol: SymbolDetails) {

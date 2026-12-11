@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Linking, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { Button, Note, SectionHeader } from '@/components/ui';
+import { Button, Note, SectionHeader, SwitchRow } from '@/components/ui';
 import type { PhoneNotificationPrefs } from '@/gateway/storage';
 import { getPhonePrefs, phonePermissionGranted, requestPhonePermission, setPhonePrefs } from '@/lib/phoneNotifications';
 import { usePalette } from '@/theme/colors';
@@ -69,30 +69,7 @@ export default function PhoneNotificationSettings() {
   );
 }
 
-function SwitchRow(props: { title: string; subtitle: string; value: boolean; disabled?: boolean; onChange(on: boolean): void }) {
-  const c = usePalette();
-  return (
-    <View style={[styles.row, { borderBottomColor: c.border }]}>
-      <View style={styles.rowText}>
-        <Text style={[styles.title, { color: props.disabled ? c.textMuted : c.text }]}>{props.title}</Text>
-        <Text style={[styles.subtitle, { color: c.textMuted }]}>{props.subtitle}</Text>
-      </View>
-      <Switch
-        accessibilityLabel={props.title}
-        value={props.value}
-        disabled={props.disabled}
-        onValueChange={props.onChange}
-        trackColor={{ true: c.accent, false: c.border }}
-      />
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, gap: 12 },
-  rowText: { flex: 1, gap: 2 },
-  title: { fontSize: 16 },
-  subtitle: { fontSize: 13 },
   denied: { paddingHorizontal: 16, paddingTop: 8, gap: 8 },
   footnote: { fontSize: 13, padding: 16, lineHeight: 19 },
 });

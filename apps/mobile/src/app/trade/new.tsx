@@ -5,6 +5,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View
 import {
   formatPrice,
   formatVolume,
+  initialOrderVolume,
   isPendingOrderType,
   isStopLimit,
   ORDER_TYPE_LABELS,
@@ -37,7 +38,8 @@ import {
   type WatchedSymbol,
 } from '@/gateway/types';
 import { formatMoney, formatPercent } from '@/lib/format';
-import { formSpec } from '@/lib/spec';
+import { useSettings } from '@/lib/settings';
+import { formSpec, sideAllowed } from '@/lib/spec';
 import { usePalette } from '@/theme/colors';
 
 type Kind = 'market' | Exclude<OrderType, 'buy' | 'sell'>;
@@ -51,14 +53,6 @@ const KINDS: { kind: Kind; label: string }[] = [
   { kind: 'buy_stop_limit', label: 'Buy stop limit' },
   { kind: 'sell_stop_limit', label: 'Sell stop limit' },
 ];
-
-/** SYMBOL_TRADE_MODE: 0 disabled, 1 long only, 2 short only, 3 close only, 4 full. */
-function sideAllowed(tradeMode: number, side: 'buy' | 'sell'): boolean {
-  if (tradeMode === TRADE_MODE_FULL) return true;
-  if (tradeMode === 1) return side === 'buy';
-  if (tradeMode === 2) return side === 'sell';
-  return false;
-}
 
 export default function NewOrderScreen() {
   const params = useLocalSearchParams<{ symbol?: string }>();
@@ -128,12 +122,13 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
   const c = usePalette();
   const { client, quotes, account, addStreamSymbol, refreshTrade } = useGateway();
   const permission = useTradingPermission();
+  const { trading } = useSettings();
   const live = useQuote(quotes, symbol.name);
   const spec = useMemo(() => formSpec(symbol), [symbol]);
   const digits = symbol.digits;
 
   const [kind, setKind] = useState<Kind>('market');
-  const [volumeText, setVolumeText] = useState(formatVolume(symbol.volume_min, spec));
+  const [volumeText, setVolumeText] = useState(() => formatVolume(initialOrderVolume(trading.defaultVolume, spec), spec));
   const [priceText, setPriceText] = useState('');
   const [stoplimitText, setStoplimitText] = useState('');
   const [slText, setSlText] = useState('');
@@ -183,6 +178,7 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
     ...(isStopLimit(type) && stoplimit !== undefined ? { stoplimit } : {}),
     ...(sl !== undefined ? { sl } : {}),
     ...(tp !== undefined ? { tp } : {}),
+    ...(!isPendingOrderType(type) && trading.deviation !== null ? { deviation: trading.deviation } : {}),
   });
 
   // Ask the terminal for the margin each valid order needs, shortly after the inputs settle.
@@ -249,6 +245,10 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
 
   const confirm = (type: OrderType) => {
     const req = request(type);
+    if (trading.oneTap) {
+      send(req); // one-tap trading: the trader chose to skip the confirmation step
+      return;
+    }
     const title = isPendingOrderType(type)
       ? `${ORDER_TYPE_LABELS[type]} ${formatVolume(req.volume, spec)} ${symbol.name} at ${fmtPrice(req.price)}`
       : `${ORDER_TYPE_LABELS[type]} ${formatVolume(req.volume, spec)} ${symbol.name} at market`;
@@ -279,6 +279,11 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
   return (
     <View style={styles.form}>
       <TradingBlockedNote reason={permission.reason} />
+      {trading.oneTap ? (
+        <View style={styles.pad}>
+          <Note>One-tap trading is on: orders go to the trade server as soon as you press Sell, Buy or Place, without a confirmation step.</Note>
+        </View>
+      ) : null}
       {restricted ? (
         <View style={styles.pad}>
           <Note>This symbol is restricted: {TRADE_MODE_LABELS[symbol.trade_mode] ?? 'restricted'}.</Note>

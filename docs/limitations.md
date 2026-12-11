@@ -29,10 +29,13 @@
   app checks it and explains when orders would be refused.
 - **Expiration.** New pending orders are good till cancelled. Orders that already have another
   expiration (today, a set time) keep it when modified, but the app cannot set one yet.
-- **Slippage and filling** are not chosen per order: the gateway applies `GATEWAY_DEVIATION_POINTS`
-  and picks a filling mode the symbol allows (fill-or-kill, then immediate-or-cancel, then return).
-- **Not built:** one-click trading (every order asks for confirmation), closing a position by an
-  opposite one (close by), and trailing stops. A trailing stop in MT5 runs inside the desktop
+- **Slippage and filling.** The maximum deviation is one setting for all symbols (Settings → Trading;
+  empty uses the gateway's `GATEWAY_DEVIATION_POINTS`). Trade servers apply it only to symbols with
+  instant or request execution. The filling mode is not chosen: the gateway picks one the symbol
+  allows (fill-or-kill, then immediate-or-cancel, then return).
+- **One-tap trading** skips the confirmation step for new orders (order form and the chart's Sell /
+  Buy panel) once switched on and accepted. Closing, modifying and cancelling still ask.
+- **Not built:** closing a position by an opposite one (close by), and trailing stops. A trailing stop in MT5 runs inside the desktop
   terminal, not on the trade server, so it would need the gateway to implement it.
 - **Validation in the app is advisory.** The form warns about volume, price side and stops level,
   but the trade server decides; its rejection message is shown as-is with a hint for common codes.
@@ -49,9 +52,10 @@
 
 - **Bars come from the trade server.** The app updates the newest bar's close, high and low from live
   bids, and fetches new bars from the gateway when a bar's period ends (at most once every two
-  seconds); it never makes bars up. Bars are bid prices, as in MT5. Volumes are not drawn yet.
+  seconds); it never makes bars up. Bars are bid prices, as in MT5. Volumes are tick volumes (the
+  number of price changes in a bar); real traded volume is not drawn.
 - **Not built:** indicators, drawing objects, several charts at once, placing or dragging orders on
-  the chart, and chart colour settings. Trade lines are drawn only while their price is inside the
+  the chart (other than the one-tap Sell / Buy panel), and chart colour settings. Trade lines are drawn only while their price is inside the
   visible range; the scale does not stretch to include them.
 - **Pinch zoom** is checked by unit tests of the zoom maths; the Android emulator's input tool sends
   only single touches, so the two-finger gesture itself has not been tried on a device yet.
@@ -85,6 +89,13 @@
   Go's default channel there. Tapping a notification should open the Notifications screen, but on
   the test emulator Expo Go did not come to the front when one was tapped; this needs checking in a
   development build.
+
+## Settings
+
+- **Theme and system dialogs.** Choosing Light or Dark changes every app screen. In Expo Go,
+  Android's own dialogs (order confirmations, alerts) keep following the phone's light / dark
+  setting; whether a development build applies the choice to them too has not been checked.
+- **Settings are per device**, kept in the phone's secure storage, not on the gateway.
 
 ## Development environment
 

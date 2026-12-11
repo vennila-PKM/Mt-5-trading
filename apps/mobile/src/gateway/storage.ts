@@ -100,3 +100,14 @@ export async function loadPhonePrefs(): Promise<PhoneNotificationPrefs> {
 export async function savePhonePrefs(prefs: PhoneNotificationPrefs): Promise<void> {
   await SecureStore.setItemAsync(PHONE_KEY, JSON.stringify(prefs));
 }
+
+/** App settings: appearance, chart display and trading defaults. Validated by `lib/settings`. */
+const SETTINGS_KEY = 'app.settings';
+
+export async function loadAppSettings(): Promise<unknown> {
+  return readJson<unknown>(SETTINGS_KEY);
+}
+
+export async function saveAppSettings(settings: object): Promise<void> {
+  await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(settings));
+}

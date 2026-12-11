@@ -36,8 +36,9 @@
   primary sections: Quotes, Chart, Trade, History, Settings.
 - Non-route code lives outside `src/app/`: `src/components`, `src/theme`, and later `src/api`
   (gateway client) and `src/state`.
-- Theme follows the system light/dark setting via `usePalette()`; a manual override comes with the
-  Settings module.
+- Theme: `usePalette()` follows React Native's colour scheme. Settings stores System / Light / Dark
+  and applies it to the whole app with `Appearance.setColorScheme`. App settings
+  live in `src/lib/settings.ts` (read at start, saved in the device's secure storage).
 
 ## Monorepo tooling
 
