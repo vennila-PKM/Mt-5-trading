@@ -4,6 +4,8 @@
 # The gateway runs on the Windows PC, not in the app: its virtualenv, data (account activity) and
 # .env (access token) must never be uploaded.
 apps/gateway/
+# The Cloudflare Worker in front of the gateway is not part of the app.
+edge/
 
 # dependencies (EAS installs them itself)
 node_modules/

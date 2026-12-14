@@ -1,0 +1,13 @@
+{
+  // Cloudflare Worker that gives the gateway a public HTTPS address. See README.md.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "trader-gateway",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Workers VPC service "trader-gateway": tunnel "trader-gateway" → http://127.0.0.1:8000 on the gateway PC.
+  // The ID is not a secret; the tunnel token is, and it stays on the gateway PC only.
+  "vpc_services": [{ "binding": "GATEWAY", "service_id": "01a274b0-bd3a-7892-9c25-9545968f0e15", "remote": true }],
+  "observability": { "enabled": true }
+}

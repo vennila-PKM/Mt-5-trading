@@ -124,9 +124,15 @@
 ## Network
 
 - **Phones need HTTPS with a publicly trusted certificate.** Release builds block plain HTTP and
-  do not trust self-signed certificates. The gateway can serve HTTPS itself or sit behind a proxy,
-  but no hosting is set up yet: today it is reachable from this PC and the emulator only. See
-  [gateway-https.md](gateway-https.md).
+  do not trust self-signed certificates. The gateway is reachable from anywhere through
+  Cloudflare at `https://trader-gateway.mt5-edge.workers.dev` ([edge/README.md](../edge/README.md)),
+  but only while the development PC, the gateway, the MT5 terminal and the tunnel are all running.
+  None of them starts with Windows yet. See [gateway-https.md](gateway-https.md).
+- **Cloudflare sees the traffic.** It terminates HTTPS before the tunnel, so the access token,
+  account data and orders are readable on its servers. Workers VPC, which links the Worker to the
+  tunnel, is a beta; its free use may change.
+- **Unstable network on the development PC.** On 2026-12-14 its internet dropped twice in an hour,
+  for up to 45 seconds. Each time the tunnel reconnected by itself, and so did the app's live stream.
 - **No limit on login attempts.** The access token (32+ random characters) is what stops guessing.
 - **A renewed certificate** given to the gateway itself (`GATEWAY_TLS_CERT`) takes effect only
   after a gateway restart. A reverse proxy does not have this limitation.
