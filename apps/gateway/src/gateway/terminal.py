@@ -7,6 +7,7 @@ dicts and lists so they can be returned as JSON.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -14,6 +15,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from . import trading
+
+log = logging.getLogger(__name__)
 
 # MT5 calculation modes that packages/trading-core implements, keyed by SYMBOL_CALC_MODE_* value.
 CALC_MODES = {
@@ -30,6 +33,12 @@ CALC_MODES = {
 OFFSET_STEP_S = 1800
 OFFSET_TOLERANCE_S = 300
 OFFSET_RECHECK_S = 60
+
+# MetaTrader5 error codes for a broken link between this process and the terminal (IPC send,
+# receive, initialize, connect, timeout). The package does not recover by itself: every call then
+# fails until initialize() runs again. Seen when the terminal updated itself and restarted.
+LINK_ERRORS = frozenset({-10001, -10002, -10003, -10004, -10005})
+RECONNECT_INTERVAL_S = 5.0
 
 SYMBOL_LIST_FIELDS = ("name", "description", "path", "digits", "visible", "select", "currency_base", "currency_profit")
 # Extra fields for the quotes list: daily range, change since the previous close, trading status.
@@ -116,12 +125,19 @@ class Terminal:
         self._lock = threading.RLock()
         self._offset_s: int | None = None
         self._offset_checked_at = float("-inf")
+        self._reconnect_tried_at = float("-inf")
+        self.reconnects = 0
 
     # -- plumbing ---------------------------------------------------------------------------
 
     def _error(self) -> TerminalError:
         code, message = self.mt5.last_error()
-        return TerminalError(int(code), str(message))
+        error = TerminalError(int(code), str(message))
+        if error.code in LINK_ERRORS:
+            # The failed request is not repeated (an order whose answer was lost may still have
+            # reached the trade server); re-attaching lets the next request through.
+            self.reconnect_if_lost()
+        return error
 
     def _call(self, name: str, *args: Any, **kwargs: Any) -> Any:
         """Call a MetaTrader5 function; ``None`` means failure and raises TerminalError."""
@@ -141,11 +157,40 @@ class Terminal:
 
     # -- connection -------------------------------------------------------------------------
 
+    def _initialize(self) -> bool:
+        return bool(self.mt5.initialize(**({"path": self._path} if self._path else {})))
+
     def start(self) -> None:
-        kwargs = {"path": self._path} if self._path else {}
         with self._lock:
-            if not self.mt5.initialize(**kwargs):
+            if not self._initialize():
                 raise self._error()
+
+    def reconnect_if_lost(self) -> bool:
+        """Re-attach to the terminal if the link to it is broken; True when it was re-attached.
+
+        Does nothing while the terminal answers, or when it fails for another reason (for example
+        not logged in). Attempts are at least RECONNECT_INTERVAL_S apart, so a terminal that is down
+        is not hammered; initialize() also starts the terminal again if it is not running.
+        """
+        with self._lock:
+            if self.mt5.terminal_info() is not None:
+                return False
+            code, message = self.mt5.last_error()
+            if int(code) not in LINK_ERRORS:
+                return False
+            now = self._clock()
+            if now - self._reconnect_tried_at < RECONNECT_INTERVAL_S:
+                return False
+            self._reconnect_tried_at = now
+            log.warning("link to the MT5 terminal lost (%s %s); reconnecting", code, message)
+            self.mt5.shutdown()
+            if not self._initialize():
+                code, message = self.mt5.last_error()
+                log.warning("could not reconnect to the MT5 terminal (%s %s); trying again", code, message)
+                return False
+            self.reconnects += 1
+            log.warning("reconnected to the MT5 terminal")
+            return True
 
     def stop(self) -> None:
         with self._lock:

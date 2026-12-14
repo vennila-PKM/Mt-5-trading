@@ -107,6 +107,10 @@ Live tests use whatever account the terminal is logged into (or `MT5_TEST_LOGIN`
 - One terminal process serves one account at a time; `/session/login` switches it. Serving many
   users at once needs one terminal + gateway worker per account (not built yet).
 - The package has no push API: the stream polls the terminal every 250 ms.
+- The package does not recover when its link to the terminal breaks (errors -10001 to -10005, e.g.
+  after the terminal updates and restarts). The gateway re-attaches by itself (`Terminal.reconnect_if_lost`,
+  checked every second and after any request that fails this way, at most every 5 seconds). The
+  failed request itself is not repeated.
 - Not exposed by the package: news, internal mail, MetaQuotes ID push notifications.
 - The server-time offset is measured from the newest Market Watch tick. Until one fresh tick has
   been seen (e.g. gateway started while markets are closed) it is unknown and history ranges are

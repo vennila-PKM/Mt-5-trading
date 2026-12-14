@@ -109,10 +109,12 @@
   the test emulator Expo Go did not come to the front when one was tapped; this needs checking in a
   development build.
 
-- **The gateway does not reconnect to the terminal.** If its link to the MT5 terminal breaks
-  (seen once on the development PC: error -10001 "IPC send failed", probably when the terminal updated
-  itself from build 6389 to 6410), every request fails and price alerts and trade notifications, including remote push,
-  stop until the gateway is restarted.
+- **Reconnecting to the terminal.** When the gateway's link to the MT5 terminal breaks (MT5 errors
+  -10001 to -10005, seen when the terminal updated itself and restarted), the gateway re-attaches
+  within about a second, and starts the terminal again if it is not running; while the terminal
+  stays down it tries every 5 seconds. A request that hits the broken link fails with a terminal
+  error and is not repeated, because an order whose answer was lost may still have reached the
+  trade server: check positions and orders before sending it again.
 
 ## Settings
 

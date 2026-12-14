@@ -101,18 +101,37 @@ class FakeMT5:
         self.book_subscribed: set[str] = set()
         self.deal_list: list[Deal] = []
         self.history_order_list: list[HistoryOrder] = []
+        # Link between the gateway process and the terminal (see lose_link).
+        self.link_lost = False
+        self.relink_ok = True
+        self.lose_link_on_send = False
+        self.initialize_calls = 0
+        self.shutdown_calls = 0
+        self.send_attempts = 0
 
     def fail(self, code: int, message: str) -> None:
         self.error = (code, message)
+
+    def lose_link(self, code: int = -10001, message: str = "IPC send failed") -> None:
+        """Like the real package after the terminal restarts: calls fail until initialize() again."""
+        self.link_lost = True
+        self.fail(code, message)
 
     # -- MetaTrader5 API subset -------------------------------------------------------------
 
     def initialize(self, **kwargs: Any) -> bool:
         self.initialized_with = kwargs
+        self.initialize_calls += 1
+        if self.link_lost:
+            if not self.relink_ok:
+                self.fail(-10003, "IPC initialize failed")
+                return False
+            self.link_lost = False
+            self.error = (RES_S_OK, "Success")
         return self.connected
 
     def shutdown(self) -> None:
-        pass
+        self.shutdown_calls += 1
 
     def last_error(self) -> tuple[int, str]:
         return self.error
@@ -123,10 +142,14 @@ class FakeMT5:
             return False
         return True
 
-    def terminal_info(self) -> TerminalInfo:
+    def terminal_info(self) -> TerminalInfo | None:
+        if self.link_lost:
+            return None
         return TerminalInfo(self.connected, True, "MetaTrader 5")
 
     def account_info(self) -> Account | None:
+        if self.link_lost:
+            return None
         return self.account if self.connected else None
 
     def symbols_get(self, group: str | None = None) -> tuple[SymbolInfo, ...]:
@@ -195,6 +218,10 @@ class FakeMT5:
     def order_send(self, *args: Any, **request: Any) -> SendResult | None:
         if args:
             self.fail(-2, "Unnamed arguments not allowed")
+            return None
+        self.send_attempts += 1
+        if self.lose_link_on_send:
+            self.lose_link(-10002, "IPC recv failed")
             return None
         self.sent.append(request)
         comment = "Request executed" if self.send_retcode == TRADE_RETCODE_DONE else "Invalid stops"
