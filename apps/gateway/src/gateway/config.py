@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
+import ssl
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,6 +44,16 @@ class Settings:
     """'full' sends titles and details as in the app; 'generic' only says what kind of event it was."""
     expo_access_token: str | None = None
     """Needed only when "enhanced push security" is switched on for the Expo project."""
+    tls_cert: Path | None = None
+    """Certificate chain (PEM) for serving HTTPS directly; None serves plain HTTP."""
+    tls_key: Path | None = None
+    """Private key (PEM, unencrypted) for tls_cert."""
+    allow_insecure_http: bool = False
+    """Serve plain HTTP on a non-loopback address anyway (only for a network that is already encrypted)."""
+
+    @property
+    def scheme(self) -> str:
+        return "https" if self.tls_cert else "http"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -62,6 +74,7 @@ class Settings:
             push_enabled=(env.get("GATEWAY_PUSH") or "on").strip().lower() not in ("off", "0", "false", "no"),
             push_content=_push_content(env.get("GATEWAY_PUSH_CONTENT")),
             expo_access_token=env.get("EXPO_ACCESS_TOKEN") or None,
+            **_tls_settings(env),
         )
 
 
@@ -70,3 +83,57 @@ def _push_content(value: str | None) -> str:
     if content not in ("full", "generic"):
         raise ValueError("GATEWAY_PUSH_CONTENT must be 'full' or 'generic'")
     return content
+
+
+_TRUE = ("1", "on", "true", "yes")
+
+
+def is_loopback(host: str) -> bool:
+    """True when host only accepts connections from this machine."""
+    if host.strip().lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False  # any other host name may resolve to a public address
+
+
+def _tls_settings(env: Mapping[str, str]) -> dict[str, object]:
+    cert = env.get("GATEWAY_TLS_CERT") or None
+    key = env.get("GATEWAY_TLS_KEY") or None
+    allow_insecure = (env.get("GATEWAY_ALLOW_INSECURE_HTTP") or "").strip().lower() in _TRUE
+    host = env.get("GATEWAY_HOST") or "127.0.0.1"
+    if bool(cert) != bool(key):
+        raise ValueError("Set both GATEWAY_TLS_CERT and GATEWAY_TLS_KEY, or neither")
+    if cert and key:
+        cert_path, key_path = Path(cert), Path(key)
+        check_tls_files(cert_path, key_path)
+        return {"tls_cert": cert_path, "tls_key": key_path, "allow_insecure_http": allow_insecure}
+    if not is_loopback(host) and not allow_insecure:
+        raise ValueError(
+            f"GATEWAY_HOST={host} accepts connections from other machines, but no certificate is set, so the "
+            "API token, account data and orders would cross the network unencrypted. Set GATEWAY_TLS_CERT and "
+            "GATEWAY_TLS_KEY, or keep GATEWAY_HOST=127.0.0.1 behind an HTTPS reverse proxy "
+            "(see docs/gateway-https.md). Only on a network that is already encrypted, such as a VPN, set "
+            "GATEWAY_ALLOW_INSECURE_HTTP=1."
+        )
+    return {"allow_insecure_http": allow_insecure}
+
+
+def check_tls_files(cert: Path, key: Path) -> None:
+    """Fail at start-up, with a clear message, if the certificate and key cannot be used together."""
+    for name, path in (("GATEWAY_TLS_CERT", cert), ("GATEWAY_TLS_KEY", key)):
+        if not path.is_file():
+            raise ValueError(f"{name}: no file at {path}")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    try:
+        context.load_cert_chain(certfile=str(cert), keyfile=str(key), password=_no_password)
+    except (ssl.SSLError, OSError) as exc:
+        raise ValueError(
+            f"GATEWAY_TLS_CERT / GATEWAY_TLS_KEY cannot be used together (PEM files, key without a password): {exc}"
+        ) from None
+
+
+def _no_password() -> bytes:
+    # Called only for an encrypted key; returning nothing makes loading fail instead of prompting on the console.
+    return b""
