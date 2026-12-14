@@ -1,5 +1,5 @@
 import * as Notifications from 'expo-notifications';
-import { router, Stack } from 'expo-router';
+import { router, Stack, useRootNavigationState } from 'expo-router';
 import { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 
@@ -7,14 +7,18 @@ import { GatewayProvider } from '@/gateway/GatewayProvider';
 import { settings } from '@/lib/settings';
 import { usePalette } from '@/theme/colors';
 
-/** Tapping a phone notification opens the notification list. */
+/**
+ * Tapping a phone notification opens the notification list. When the tap starts the app, the
+ * response is there before the router can navigate, so it waits until the root navigator is ready.
+ */
 function useOpenTappedNotification() {
   const response = Notifications.useLastNotificationResponse();
+  const navigationReady = !!useRootNavigationState()?.key;
   useEffect(() => {
-    if (!response || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+    if (!navigationReady || !response || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
     router.push('/notifications');
     Notifications.clearLastNotificationResponse();
-  }, [response]);
+  }, [response, navigationReady]);
 }
 
 export default function RootLayout() {

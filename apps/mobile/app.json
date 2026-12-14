@@ -16,6 +16,7 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
+      "package": "com.vennilapkm.trader",
       "predictiveBackGestureEnabled": false
     },
     "web": {
@@ -31,6 +32,12 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "02487ea7-4939-4aac-9e81-ec0b46e8a6f1"
+      }
+    },
+    "owner": "vennila-pkm"
   }
 }
