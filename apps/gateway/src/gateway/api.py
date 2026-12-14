@@ -127,6 +127,9 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
     async def run_monitor() -> None:
         while True:
             try:
+                # Restores a broken link to the terminal even while no app is connected, so alerts,
+                # trade notifications and push keep working.
+                await asyncio.to_thread(terminal.reconnect_if_lost)
                 await asyncio.to_thread(monitor.check)
             except Exception:  # keep watching through terminal hiccups
                 logging.getLogger(__name__).exception("alert / trade check failed")
