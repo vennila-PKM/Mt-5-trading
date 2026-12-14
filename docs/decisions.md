@@ -11,6 +11,7 @@
 | 2026-12-10 | MT5 integration through the official `MetaTrader5` Python package: `apps/gateway`, a FastAPI service on Windows driving an installed MT5 terminal | Chosen by the project owner. Official and free; real execution and history. Alternatives were a paid third-party terminal API (MetaApi) or a broker-only Manager API. |
 | 2026-12-11 | Remote push through Expo's push service (`expo-notifications` in the app, the gateway posts to Expo's HTTP API) | One API for Android (Firebase) and iOS (Apple), no Firebase SDK in the gateway. Expo sees notification content; `GATEWAY_PUSH_CONTENT=generic` keeps trade details out of it. |
 | 2026-12-11 | Expo project `@vennila-pkm/trader` on the `vennila-pkm` Expo account; Android package `com.vennilapkm.trader`; a new Firebase project for Android push; push content stays `full` | Chosen by the project owner. The package name cannot change once the app is on Google Play. |
+| 2026-12-14 | Public address for the gateway through Cloudflare's free plan: a Worker at `trader-gateway.mt5-edge.workers.dev` reaching the gateway PC through Workers VPC and a Cloudflare Tunnel (`edge/`). The gateway keeps running on the Windows PC. | Chosen by the project owner ("everything in Cloudflare, for free"). No domain or open router ports needed. The gateway cannot run on Cloudflare (or Vercel): the MetaTrader5 package needs Windows and a running terminal. Cloudflare can read the traffic, and Workers VPC is a beta. |
 | 2026-12-10 | Development test account: an automatically created **MetaQuotes-Demo** demo account in the terminal on the development PC | Virtual funds only. Live tests refuse to run on non-demo accounts. |
 
 ## Open
@@ -20,4 +21,4 @@
 3. **iOS:** EAS cloud builds need an Apple Developer account for device and store builds.
 4. **Repository visibility:** currently public.
 5. **Licence:** none chosen. The repository has no LICENSE file.
-6. **Production hosting of the gateway:** a Windows VPS with one terminal per active account, plus TLS in front of it. Still open: where it runs (this PC or a VPS), the domain name, and internet vs VPN only. The gateway supports each option; see [gateway-https.md](gateway-https.md).
+6. **Production hosting of the gateway:** a Windows VPS with one terminal per active account, plus TLS in front of it. For now the gateway runs on the development PC, reachable through Cloudflare (decision of 2026-12-14). Still open: moving it to a VPS, and making it and the tunnel start with Windows. Options: [gateway-https.md](gateway-https.md).

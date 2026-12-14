@@ -20,6 +20,10 @@ node_modules/
 # GOOGLE_SERVICES_JSON file variable (docs/push-setup.md)
 google-services.json
 GoogleService-Info.plist
+# Cloudflare: Wrangler's local state and secrets; the tunnel token stays on the gateway PC only
+.wrangler/
+.dev.vars*
+*tunnel-token*
 
 # build output
 dist/

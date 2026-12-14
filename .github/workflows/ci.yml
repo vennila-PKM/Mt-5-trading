@@ -17,6 +17,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Cloudflare Worker tests (edge/, no dependencies needed)
+        run: node --test "edge/test/*.test.ts"
       - name: Bundle mobile app (Android)
         working-directory: apps/mobile
         run: npx expo export --platform android --output-dir ../../dist/mobile-android

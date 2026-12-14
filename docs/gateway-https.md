@@ -18,6 +18,17 @@ each one needs.
   `GATEWAY_ALLOW_INSECURE_HTTP=1` is set; then it prints a warning at start-up.
 - **The app** accepts `https://` addresses. The live stream then uses `wss://` on its own.
 
+## In use: Cloudflare, free plan
+
+The gateway is reachable at `https://trader-gateway.mt5-edge.workers.dev`:
+- a Cloudflare Worker forwards each request through Workers VPC;
+- a Cloudflare Tunnel carries it to `cloudflared` on the gateway PC;
+- `cloudflared` passes it to the gateway on `127.0.0.1:8000`.
+
+This needs no domain, no open ports and no change to the gateway. Setup, running and limits are
+in [edge/README.md](../edge/README.md). The options below remain the ways to move to your own
+domain or a VPN.
+
 ## Options
 
 | | A. HTTPS reverse proxy with a domain | B. Certificate in the gateway | C. Private network (VPN) |
