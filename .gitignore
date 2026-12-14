@@ -16,6 +16,10 @@ node_modules/
 *firebase-adminsdk*.json
 *service-account*.json
 *service_account*.json
+# Firebase app config: kept out of this public repository; EAS builds get it from the
+# GOOGLE_SERVICES_JSON file variable (docs/push-setup.md)
+google-services.json
+GoogleService-Info.plist
 
 # build output
 dist/

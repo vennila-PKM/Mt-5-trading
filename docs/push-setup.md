@@ -4,6 +4,10 @@ The app and gateway code for remote push is in place. A phone can only receive n
 while the app is closed once these account steps are done. They need the project owner's
 accounts and choices, so they are not automated.
 
+**Done for Android** (December 2026): Expo project `@vennila-pkm/trader`, package
+`com.vennilapkm.trader`, Firebase project `trader-27182`, FCM V1 key uploaded to Expo. The steps
+below are for reference or for setting it up again under other accounts.
+
 What you end up with: an Expo (EAS) project, an Android package name, a Firebase project for
 Android delivery, and a development build of the app installed on a phone.
 
@@ -32,9 +36,16 @@ Android push goes from Expo through Firebase Cloud Messaging (FCM).
 
 1. In the [Firebase console](https://console.firebase.google.com), create a project (or use an
    existing one) and add an **Android app** with exactly the package name from step 2.
-2. Download `google-services.json` into `apps/mobile/` and add
-   `"googleServicesFile": "./google-services.json"` to the `android` section of `app.json`.
-   This file identifies the Firebase project and is safe to commit.
+2. Download `google-services.json` into `apps/mobile/` (git ignores it) and give it to EAS:
+
+   ```powershell
+   npx eas-cli@latest env:set --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --visibility secret --environment development --environment preview --environment production
+   ```
+
+   The file identifies the Firebase project and contains a Firebase API key. Google does not treat
+   that key as secret, but this repository is public, so the file stays out of it.
+   `apps/mobile/app.config.ts` points the build at the EAS variable, or at the local file when it
+   is not set.
 3. In Firebase, **Project settings → Service accounts → Generate new private key**. This JSON file
    is a **secret**: do not put it in the repository (`.gitignore` blocks the usual names, but keep
    it outside the repository folder anyway).
@@ -67,6 +78,20 @@ development server on the PC with `npx expo start` and open the project from the
    the current price). The notification should arrive.
 
 The gateway lists registered phones at `GET /push/devices` (tokens masked).
+
+## Build settings
+
+- **What is uploaded.** EAS Build uploads the repository folder, filtered by `.easignore` at the
+  repository root. EAS does not read the nested `.gitignore` files, so `.easignore` lists
+  everything that must stay on the development PC, including the whole `apps/gateway/` folder
+  (its virtualenv, data and `.env`). Check an upload with
+  `npx eas-cli@latest build:inspect --platform android --profile development --stage archive --output <empty folder>`.
+- **Memory.** The free build machines have 16 GB. With Gradle's default settings, compiling the
+  native code of Skia, Reanimated and the other libraries ran out of memory and the build stopped
+  with "Gradle build daemon disappeared unexpectedly". `eas.json` therefore gives Gradle 3 GB,
+  the Kotlin compiler 2 GB and runs one task at a time (two at once still ran out of memory), for every profile.
+- **Development builds** are compiled only for `x86_64` (emulators) and `arm64-v8a` (phones from
+  the last decade); 32-bit phones need a preview or production build.
 
 ## Gateway settings
 

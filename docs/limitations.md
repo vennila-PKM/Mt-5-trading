@@ -87,11 +87,14 @@
 - **Phone notifications while the app runs** come from its live connection (in the foreground, or
   in the background until Android stops the app). Alerts still fire on the gateway and are listed
   when the app opens.
-- **Remote push (app closed) is built but not set up.** It needs a development or store build made
-  with EAS, linked to an Expo project, with an Android package name and Firebase push credentials
-  (Apple credentials for iOS). None of these exist yet, so no phone has received a remote
-  notification; steps in [push-setup.md](push-setup.md). Expo Go cannot receive remote push and says
-  so on the Phone notifications screen.
+- **Remote push is set up for Android only**, and needs an app built with EAS (development, preview
+  or store build). Expo Go cannot receive it and says so on the Phone notifications screen. iOS
+  needs an Apple Developer account. Steps in [push-setup.md](push-setup.md).
+- **Tapping a notification when the app was closed** should open the Notifications screen, but this
+  is unchecked: in a development build the developer launcher restarts the app with its own link
+  and the tap is lost. Tapping with the app in the background works. Check in a preview build.
+- **Notification icon.** Android shows a plain circle, because no monochrome notification icon is
+  configured yet (the `expo-notifications` plugin's `icon` option).
 - **Remote push goes through Expo's push service**, then Google's (Android) or Apple's. With the
   default `GATEWAY_PUSH_CONTENT=full` the symbol, volume, prices and results are in the
   notification, so these services and the phone's lock screen see them; `generic` sends only the
@@ -105,6 +108,11 @@
   Go's default channel there. Tapping a notification should open the Notifications screen, but on
   the test emulator Expo Go did not come to the front when one was tapped; this needs checking in a
   development build.
+
+- **The gateway does not reconnect to the terminal.** If its link to the MT5 terminal breaks
+  (seen once on the development PC: error -10001 "IPC send failed", probably when the terminal updated
+  itself from build 6389 to 6410), every request fails and price alerts and trade notifications, including remote push,
+  stop until the gateway is restarted.
 
 ## Settings
 

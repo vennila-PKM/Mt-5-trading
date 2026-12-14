@@ -29,10 +29,12 @@ let channelReady = false;
 
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
-    // Called only while the app is in front, where the local copy has already been shown.
+    // Called only while the app is in front, where the local copy has already been shown. A test
+    // push has no local copy (it is sent while the app is open), so it is always shown.
     const trigger = notification.request.trigger;
     const fromPush = !!trigger && 'type' in trigger && trigger.type === 'push';
-    const duplicate = fromPush && remote.state === 'on';
+    const isTest = notification.request.content.data?.kind === 'test';
+    const duplicate = fromPush && remote.state === 'on' && !isTest;
     return {
       shouldShowBanner: !duplicate,
       shouldShowList: !duplicate,
