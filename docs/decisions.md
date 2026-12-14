@@ -20,4 +20,4 @@
 3. **iOS:** EAS cloud builds need an Apple Developer account for device and store builds.
 4. **Repository visibility:** currently public.
 5. **Licence:** none chosen. The repository has no LICENSE file.
-6. **Production hosting of the gateway:** a Windows VPS with one terminal per active account, plus TLS in front of it.
+6. **Production hosting of the gateway:** a Windows VPS with one terminal per active account, plus TLS in front of it. Still open: where it runs (this PC or a VPS), the domain name, and internet vs VPN only. The gateway supports each option; see [gateway-https.md](gateway-https.md).

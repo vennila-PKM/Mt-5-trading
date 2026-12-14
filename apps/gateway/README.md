@@ -27,6 +27,14 @@ copy .env.example .env      # then set GATEWAY_API_TOKEN (see the comment in the
 
 The API listens on `127.0.0.1:8000` by default. Interactive docs: `http://127.0.0.1:8000/docs`.
 
+### HTTPS
+
+The gateway serves HTTPS itself when `GATEWAY_TLS_CERT` and `GATEWAY_TLS_KEY` name a PEM
+certificate chain and its unencrypted key. It checks the pair at start-up. It refuses to serve plain
+HTTP on any address other than loopback unless `GATEWAY_ALLOW_INSECURE_HTTP=1` is set. A reverse
+proxy in front of `127.0.0.1` needs neither setting. Options for reaching the gateway from a phone:
+[docs/gateway-https.md](../../docs/gateway-https.md).
+
 ## API
 
 Every route except `GET /health` needs `Authorization: Bearer <GATEWAY_API_TOKEN>`.

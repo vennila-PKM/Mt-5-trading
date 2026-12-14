@@ -121,6 +121,16 @@
   setting; whether a development build applies the choice to them too has not been checked.
 - **Settings are per device**, kept in the phone's secure storage, not on the gateway.
 
+## Network
+
+- **Phones need HTTPS with a publicly trusted certificate.** Release builds block plain HTTP and
+  do not trust self-signed certificates. The gateway can serve HTTPS itself or sit behind a proxy,
+  but no hosting is set up yet: today it is reachable from this PC and the emulator only. See
+  [gateway-https.md](gateway-https.md).
+- **No limit on login attempts.** The access token (32+ random characters) is what stops guessing.
+- **A renewed certificate** given to the gateway itself (`GATEWAY_TLS_CERT`) takes effect only
+  after a gateway restart. A reverse proxy does not have this limitation.
+
 ## Development environment
 
 - **Windows Smart App Control** is on for the main development PC and blocks some downloaded
