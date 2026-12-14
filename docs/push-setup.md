@@ -92,6 +92,11 @@ The gateway lists registered phones at `GET /push/devices` (tokens masked).
   the Kotlin compiler 2 GB and runs one task at a time (two at once still ran out of memory), for every profile.
 - **Development builds** are compiled only for `x86_64` (emulators) and `arm64-v8a` (phones from
   the last decade); 32-bit phones need a preview or production build.
+- **`preview-emulator`** is a release build for the Android emulator only (`x86_64`), for testing
+  what a development build cannot show, such as opening the app from a notification. It sets
+  `TRADER_ALLOW_HTTP=1`, which `app.config.ts` turns into `usesCleartextTraffic` so the app can
+  reach the development gateway at `http://10.0.2.2:8000`. Never hand this build out: the
+  `preview` and `production` profiles do not set the variable and need the gateway behind HTTPS.
 
 ## Gateway settings
 
