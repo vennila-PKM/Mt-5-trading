@@ -90,9 +90,9 @@
 - **Remote push is set up for Android only**, and needs an app built with EAS (development, preview
   or store build). Expo Go cannot receive it and says so on the Phone notifications screen. iOS
   needs an Apple Developer account. Steps in [push-setup.md](push-setup.md).
-- **Tapping a notification when the app was closed** should open the Notifications screen, but this
-  is unchecked: in a development build the developer launcher restarts the app with its own link
-  and the tap is lost. Tapping with the app in the background works. Check in a preview build.
+- **Tapping a notification in a development build** when the app was closed opens the app on its
+  first tab, because the developer launcher restarts the app with its own link and the tap is lost.
+  Release builds open the Notifications screen (checked with the `preview-emulator` build).
 - **Remote push goes through Expo's push service**, then Google's (Android) or Apple's. With the
   default `GATEWAY_PUSH_CONTENT=full` the symbol, volume, prices and results are in the
   notification, so these services and the phone's lock screen see them; `generic` sends only the

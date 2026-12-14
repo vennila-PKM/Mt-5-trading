@@ -27,6 +27,14 @@
         "buildType": "apk"
       }
     },
+    "preview-emulator": {
+      "extends": "preview",
+      "environment": "preview",
+      "env": {
+        "TRADER_ALLOW_HTTP": "1",
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "x86_64"
+      }
+    },
     "production": {
       "extends": "base"
     }
