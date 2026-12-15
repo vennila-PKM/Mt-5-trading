@@ -12,12 +12,12 @@
 | 2026-12-11 | Remote push through Expo's push service (`expo-notifications` in the app, the gateway posts to Expo's HTTP API) | One API for Android (Firebase) and iOS (Apple), no Firebase SDK in the gateway. Expo sees notification content; `GATEWAY_PUSH_CONTENT=generic` keeps trade details out of it. |
 | 2026-12-11 | Expo project `@vennila-pkm/trader` on the `vennila-pkm` Expo account; Android package `com.vennilapkm.trader`; a new Firebase project for Android push; push content stays `full` | Chosen by the project owner. The package name cannot change once the app is on Google Play. |
 | 2026-12-14 | Public address for the gateway through Cloudflare's free plan: a Worker at `trader-gateway.mt5-edge.workers.dev` reaching the gateway PC through Workers VPC and a Cloudflare Tunnel (`edge/`). The gateway keeps running on the Windows PC. | Chosen by the project owner ("everything in Cloudflare, for free"). No domain or open router ports needed. The gateway cannot run on Cloudflare (or Vercel): the MetaTrader5 package needs Windows and a running terminal. Cloudflare can read the traffic, and Workers VPC is a beta. |
+| 2026-12-15 | Admin panel for several people: a Cloudflare Worker (`admin/`, `trader-admin.mt5-edge.workers.dev`) behind Cloudflare Access, with sign-in by one-time email code. Roles are viewer, operator and owner; every change is recorded. The panel cannot place orders. | Chosen by the project owner. The free plan covers up to 50 people. Each person signs in as themselves, so access can be removed one person at a time; the gateway token stays a Worker secret. A broker-style back office is impossible with the MetaTrader5 package. |
 | 2026-12-10 | Development test account: an automatically created **MetaQuotes-Demo** demo account in the terminal on the development PC | Virtual funds only. Live tests refuse to run on non-demo accounts. |
 
 ## Open
 
 1. **App name and branding.** The working name is "Trader".
-2. **Admin panel:** needed or not.
 3. **iOS:** EAS cloud builds need an Apple Developer account for device and store builds.
 4. **Repository visibility:** currently public.
 5. **Licence:** none chosen. The repository has no LICENSE file.

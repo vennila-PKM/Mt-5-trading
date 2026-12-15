@@ -1,0 +1,22 @@
+{
+  // trader-admin: the admin panel. Cloudflare Access must protect this hostname; see README.md.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "trader-admin",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  // Same Workers VPC service as edge/: tunnel "trader-gateway" → http://127.0.0.1:8000 on the gateway PC.
+  "vpc_services": [{ "binding": "GATEWAY", "service_id": "01a274b0-bd3a-7892-9c25-9545968f0e15", "remote": true }],
+  // People, roles and the activity record (SQLite-backed Durable Object, available on the free plan).
+  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "AdminStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AdminStore"] }],
+  // Cloudflare Access: team domain and the AUD tag of the Access application "trader-admin" (not secrets). Empty = API refuses all requests.
+  // Secrets, set with `wrangler secret put`: GATEWAY_TOKEN (the gateway's GATEWAY_API_TOKEN), OWNER_EMAILS.
+  "vars": {
+    "TEAM_DOMAIN": "https://mt5-edge.cloudflareaccess.com",
+    "POLICY_AUD": "f25ee02dff830fdd559cb44935c92eef2f6136e9ef00bd8143c0a83eca05ca0b"
+  },
+  "observability": { "enabled": true }
+}

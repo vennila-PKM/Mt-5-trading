@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Trader admin</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="/favicon.svg" alt="" width="28" height="28"><span>Trader admin</span></div>
+    <span id="gateway-pill" class="pill">…</span>
+    <div class="me">
+      <span id="me-id"></span>
+      <span id="me-role" class="badge"></span>
+      <a href="/cdn-cgi/access/logout" class="link">Sign out</a>
+    </div>
+  </header>
+  <div class="layout">
+    <nav id="nav" aria-label="Sections"></nav>
+    <main>
+      <div id="banner" class="banner" hidden></div>
+      <section id="view" aria-live="polite"></section>
+    </main>
+  </div>
+  <dialog id="dialog">
+    <form method="dialog" id="dialog-form">
+      <h2 id="dialog-title"></h2>
+      <div id="dialog-body"></div>
+      <menu>
+        <button value="cancel" class="secondary">Cancel</button>
+        <button value="ok" id="dialog-ok" class="danger">OK</button>
+      </menu>
+    </form>
+  </dialog>
+</body>
+</html>
