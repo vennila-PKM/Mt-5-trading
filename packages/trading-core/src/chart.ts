@@ -33,6 +33,48 @@ export function mergeBars(existing: readonly ChartBar[], incoming: readonly Char
   return [...byTime.values()].sort((a, b) => a.time - b.time);
 }
 
+/**
+ * How many of the newest bars to ask the server for, so that they reach back to the newest bar the
+ * app has. After a pause (app in the background, connection lost) that is every bar missed, not just
+ * the last one. Counts closed-market time too, so it can be more than needed, never less.
+ */
+export function barsToRefresh(lastBarTime: number, now: number, tf: TimeframeId, max: number): number {
+  const missed = Math.ceil(Math.max(0, now - lastBarTime) / (timeframeMinutes(tf) * 60));
+  return Math.min(max, missed + 2);
+}
+
+/**
+ * Add the newest bars from the server. When they do not reach back to the bars already there, the
+ * older ones are dropped: a shorter chart is right, a chart with a hole in it is not.
+ */
+export function mergeNewest(existing: readonly ChartBar[], newest: readonly ChartBar[]): ChartBar[] {
+  const last = existing[existing.length - 1];
+  const first = newest[0];
+  if (!first) return [...existing];
+  if (last && first.time > last.time) return [...newest];
+  return mergeBars(existing, newest);
+}
+
+/**
+ * Whether bars are missing between two others, other than over a weekend. Closed sessions and quiet
+ * symbols leave such holes too, so this says "worth asking the server again", not "wrong".
+ */
+export function hasHoles(bars: readonly ChartBar[], tf: TimeframeId): boolean {
+  for (let i = 1; i < bars.length; i++) {
+    const from = barPeriodEnd(bars[i - 1]!.time, tf);
+    const to = bars[i]!.time;
+    if (to > from && !spansWeekend(from, to)) return true;
+  }
+  return false;
+}
+
+/** True when the gap is at most about three days long and a Saturday lies inside it. */
+function spansWeekend(from: number, to: number): boolean {
+  if (to - from > 3 * 86400) return false;
+  for (let t = from; t < to; t += 3600) if (new Date(t * 1000).getUTCDay() === 6) return true;
+  return false;
+}
+
 export interface TickResult {
   bars: ChartBar[];
   /** The last bar changed. */

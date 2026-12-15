@@ -191,6 +191,16 @@ export interface TradeResult {
   bid: number;
   ask: number;
   comment: string;
+  /** This order had already been sent; the result is that of the first time. */
+  duplicate?: boolean;
+}
+
+/** GET /trade-requests/{id}. */
+export interface TradeRequestOutcome {
+  /** `unknown`: the gateway has not seen it, and MT5 has no such order. `unconfirmed`: MT5 gave no answer. */
+  state: 'pending' | 'done' | 'refused' | 'unconfirmed' | 'unknown';
+  result: TradeResult | null;
+  error: (GatewayErrorBody & { status: number }) | null;
 }
 
 /** What a gateway notification is about. */

@@ -4,9 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import {
   applyTick,
+  barsToRefresh,
   formatPrice,
+  hasHoles,
   isTimeframeId,
   mergeBars,
+  mergeNewest,
   ORDER_TYPE_LABELS,
   orderTypeFromMt5,
   positionSide,
@@ -18,8 +21,9 @@ import {
 
 import { PriceChart, type ChartLevel, type ChartType } from '@/components/PriceChart';
 import { QuickTradePanel } from '@/components/QuickTrade';
+import { PricesStoppedNote } from '@/components/trade';
 import { Button, Chip, EmptyState, ErrorText, ListRow } from '@/components/ui';
-import { errorMessage } from '@/gateway/client';
+import { errorMessage, GatewayError } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
 import { useSymbolDetails } from '@/gateway/hooks';
 import { loadChartPrefs, saveChartPrefs, type ChartPrefs } from '@/gateway/storage';
@@ -39,6 +43,13 @@ const PAGE = 500;
 const MAX_BARS = 5000;
 /** At most one "fetch the newest bars" request per this many ms, whatever the tick rate. */
 const REFRESH_GAP_MS = 2000;
+/** Most bars fetched to catch up after a pause. */
+const MAX_REFRESH = 1000;
+/**
+ * The terminal answers at once from the history it has on disk, and downloads what is missing after
+ * that. So when the first answer has holes, ask again this much later, until they are gone.
+ */
+const RECHECK_MS = [2000, 5000, 15_000];
 
 function isChartType(value: unknown): value is ChartType {
   return CHART_TYPES.some((t) => t.id === value);
@@ -199,12 +210,28 @@ function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: T
   useEffect(() => {
     if (!client) return;
     let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const recheck = (attempt: number) => {
+      if (attempt >= RECHECK_MS.length || !hasHoles(barsRef.current, timeframe)) return;
+      timer = setTimeout(() => {
+        client
+          .rates(symbol, timeframe, FIRST_PAGE)
+          .then((list) => active && show(mergeBars(barsRef.current, list)))
+          .catch(() => undefined)
+          .finally(() => active && recheck(attempt + 1));
+      }, RECHECK_MS[attempt]);
+    };
     client
       .rates(symbol, timeframe, FIRST_PAGE)
-      .then((list) => active && show(list))
+      .then((list) => {
+        if (!active) return;
+        show(list);
+        recheck(0);
+      })
       .catch((err) => active && setError(errorMessage(err)));
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [client, symbol, timeframe, show]);
 
@@ -221,8 +248,13 @@ function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: T
           state.newest = true;
           state.lastRefresh = Date.now();
           client
-            .rates(symbol, timeframe, 3)
-            .then((newest) => show(mergeBars(barsRef.current, newest)))
+            .rates(symbol, timeframe, barsToRefresh(barsRef.current.at(-1)!.time, q.time, timeframe, MAX_REFRESH))
+            .then((newest) => {
+              const had = barsRef.current;
+              const next = mergeNewest(had, newest);
+              if (next[0]?.time !== had[0]?.time) state.exhausted = false; // older bars were dropped: they can be loaded again
+              show(next);
+            })
             .catch(() => undefined)
             .finally(() => {
               state.newest = false;
@@ -241,16 +273,19 @@ function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: T
       return;
     }
     state.older = true;
+    const oldest = barsRef.current[0]!.time;
     client
       .rates(symbol, timeframe, PAGE, have)
       .then((older) => {
+        // Catching up may have dropped old bars meanwhile; these would then leave a hole.
+        if (barsRef.current[0]?.time !== oldest) return;
         const merged = mergeBars(older, barsRef.current);
         if (merged.length === have) state.exhausted = true;
         show(merged);
       })
-      .catch(() => {
-        // The server has no older bars (or refused): stop asking.
-        state.exhausted = true;
+      .catch((err) => {
+        // MT5 has no older bars: stop asking. After a connection problem, scrolling back asks again.
+        if (err instanceof GatewayError && err.body?.error === 'terminal' && (err.body.code ?? 0) > -10000) state.exhausted = true;
       })
       .finally(() => {
         state.older = false;
@@ -292,6 +327,7 @@ function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: T
         ) : null}
       </View>
       <ErrorText message={error} />
+      <PricesStoppedNote />
       {bars && digits !== undefined ? (
         bars.length > 0 ? (
           <PriceChart
