@@ -27,6 +27,9 @@ copy .env.example .env      # then set GATEWAY_API_TOKEN (see the comment in the
 
 The API listens on `127.0.0.1:8000` by default. Interactive docs: `http://127.0.0.1:8000/docs`.
 
+To start the gateway (and with it the MT5 terminal) at every Windows logon and restart it if it stops:
+`scripts/windows/install-autostart.ps1`. See [scripts/windows/README.md](../../scripts/windows/README.md).
+
 ### HTTPS
 
 The gateway serves HTTPS itself when `GATEWAY_TLS_CERT` and `GATEWAY_TLS_KEY` name a PEM

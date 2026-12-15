@@ -127,7 +127,8 @@
   do not trust self-signed certificates. The gateway is reachable from anywhere through
   Cloudflare at `https://trader-gateway.mt5-edge.workers.dev` ([edge/README.md](../edge/README.md)),
   but only while the development PC, the gateway, the MT5 terminal and the tunnel are all running.
-  None of them starts with Windows yet. See [gateway-https.md](gateway-https.md).
+  They start at Windows logon (`scripts/windows/install-autostart.ps1`), so after a restart someone
+  must log in. They also stop while the PC sleeps. See [gateway-https.md](gateway-https.md).
 - **Cloudflare sees the traffic.** It terminates HTTPS before the tunnel, so the access token,
   account data and orders are readable on its servers. Workers VPC, which links the Worker to the
   tunnel, is a beta; its free use may change.
