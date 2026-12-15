@@ -138,6 +138,17 @@
 - **A renewed certificate** given to the gateway itself (`GATEWAY_TLS_CERT`) takes effect only
   after a gateway restart. A reverse proxy does not have this limitation.
 
+## Admin panel
+
+- **One account at a time.** It shows the account logged in to the gateway PC's terminal, like the
+  app.
+- **Cannot place orders or log in** to other accounts. Closing positions, cancelling orders,
+  alerts and removing phones are the only changes.
+- **Sign-in needs Cloudflare Access** (Zero Trust Free: up to 50 people). Cloudflare asks for
+  payment details during setup, but does not charge for the Free plan.
+- **Times** of positions, orders and deals are shown in the trade server's clock, as MT5 records
+  them.
+
 ## Development environment
 
 - **Windows Smart App Control** is on for the main development PC and blocks some downloaded

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from gateway.api import create_app
 from gateway.config import Settings
 from gateway.notify import Store
-from gateway.push import RECEIPT_DELAY_S, RECEIPTS_URL, SEND_URL, PushSender, mask
+from gateway.push import RECEIPT_DELAY_S, RECEIPTS_URL, SEND_URL, PushSender, device_id, mask
 from gateway.terminal import Terminal
 
 from .fake_mt5 import FakeMT5
@@ -207,7 +207,8 @@ def test_register_list_and_remove_a_phone(client, mt5):
     assert client.post("/push/devices", headers=AUTH, json={"token": PHONE, "kinds": kinds}).status_code == 204
     listed = client.get("/push/devices", headers=AUTH).json()
     assert listed["enabled"] is True and listed["content"] == "full"
-    assert listed["devices"] == [{"token": "…123456", "kinds": kinds, "registered": listed["devices"][0]["registered"]}]
+    assert listed["devices"] == [{"id": device_id(PHONE), "token": "…123456", "kinds": kinds,
+                                  "registered": listed["devices"][0]["registered"]}]
     assert client.post("/push/devices/remove", headers=AUTH, json={"token": PHONE}).status_code == 204
     assert client.get("/push/devices", headers=AUTH).json()["devices"] == []
 

@@ -6,6 +6,7 @@
 apps/gateway/
 # The Cloudflare Worker in front of the gateway is not part of the app.
 edge/
+admin/
 
 # dependencies (EAS installs them itself)
 node_modules/

@@ -11,6 +11,8 @@ RECEIPT_DELAY_S; tokens Expo reports as no longer registered are forgotten.
 
 from __future__ import annotations
 
+import hashlib
+
 import json
 import logging
 import queue
@@ -61,6 +63,11 @@ def http_post(url: str, payload: Any, headers: dict[str, str]) -> tuple[int, Any
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         log.warning("push service unreachable: %s", exc)
         return 0, None
+
+
+def device_id(token: str) -> str:
+    """Stable, non-reversible id of a push token, so a phone can be named (and removed) without its token."""
+    return hashlib.sha256(token.encode()).hexdigest()[:16]
 
 
 def mask(token: str) -> str:

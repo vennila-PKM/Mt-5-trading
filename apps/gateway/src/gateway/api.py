@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+import re
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -17,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from .config import Settings
 from .notify import Monitor, Store
-from .push import TOKEN_PATTERN, PushSender, mask
+from .push import TOKEN_PATTERN, PushSender, device_id, mask
 from .terminal import NotFound, Terminal, TerminalError, TradeRejected
 from .trading import InvalidOrder, OrderType
 
@@ -117,6 +119,23 @@ def _date_range(date_from: datetime | None, date_to: datetime | None) -> tuple[d
     return start, end
 
 
+LOG_TAIL_BYTES = 256 * 1024
+_SECRET_PATTERNS = [
+    re.compile(r"eyJ[A-Za-z0-9_\-]{20,}[A-Za-z0-9_\-.=]*"),  # JWTs and Cloudflare tunnel tokens
+    re.compile(r"(?:Exponent|Expo)PushToken\[[^\]]+\]"),
+    re.compile(r"(?i)(bearer\s+)\S+"),
+]
+
+
+def redact(line: str, secrets: list[str]) -> str:
+    """Blank out anything in a log line that could be used to act as someone."""
+    for secret in secrets:
+        line = line.replace(secret, "[redacted]")
+    line = _SECRET_PATTERNS[0].sub("[redacted]", line)
+    line = _SECRET_PATTERNS[1].sub("[push token]", line)
+    return _SECRET_PATTERNS[2].sub(r"\1[redacted]", line)
+
+
 def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool = True) -> FastAPI:
     store = Store(settings.data_dir / "notifications.json" if settings.data_dir else None)
     monitor = Monitor(terminal, store)
@@ -153,6 +172,8 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
                 terminal.stop()
 
     app = FastAPI(title="MT5 gateway", version="0.1.0", lifespan=lifespan)
+    started_at_ms = int(time.time() * 1000)
+    secrets = [s for s in (settings.api_token, settings.expo_access_token) if s]
     app.state.monitor = monitor
     app.state.push = push
     bearer = HTTPBearer(auto_error=False)
@@ -354,7 +375,10 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
         return {
             "enabled": settings.push_enabled,
             "content": settings.push_content,
-            "devices": [{"token": mask(d["token"]), "kinds": d["kinds"], "registered": d["registered"]} for d in devices],
+            "devices": [
+                {"id": device_id(d["token"]), "token": mask(d["token"]), "kinds": d["kinds"], "registered": d["registered"]}
+                for d in devices
+            ],
         }
 
     @app.post("/push/devices", dependencies=auth, status_code=204)
@@ -366,11 +390,57 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
     def unregister_push_device(body: TestPushIn) -> None:
         store.remove_devices({body.token})
 
+    @app.post("/push/devices/{device}/remove", dependencies=auth, status_code=204)
+    def remove_push_device_by_id(device: str) -> None:
+        """Remove a phone by the id from GET /push/devices (for the admin panel, which never sees full tokens)."""
+        tokens = {d["token"] for d in store.devices(monitor.current_login()) if device_id(d["token"]) == device}
+        if not tokens:
+            raise NotFound(f"device {device}")
+        store.remove_devices(tokens)
+
     @app.post("/push/test", dependencies=auth)
     def test_push(body: TestPushIn) -> dict[str, Any]:
         if not settings.push_enabled:
             raise HTTPException(status_code=409, detail="Remote push is switched off on the gateway (GATEWAY_PUSH).")
         return push.send_test(body.token)
+
+    # -- admin ------------------------------------------------------------------------------
+
+    @app.get("/admin/overview", dependencies=auth)
+    def admin_overview() -> dict[str, Any]:
+        """Health of the gateway itself, next to the terminal status (for the admin panel)."""
+        login = monitor.current_login()
+        return {
+            **terminal.status(),
+            "gateway": {
+                "version": app.version,
+                "started_at": started_at_ms,
+                "uptime_s": round(time.time() - started_at_ms / 1000),
+                "terminal_reconnects": terminal.reconnects,
+                "monitor_interval_s": settings.monitor_interval_s,
+                "push": {"enabled": settings.push_enabled, "content": settings.push_content,
+                         "devices": len(store.devices(login)) if login else 0},
+                "alerts_active": sum(1 for a in store.alerts(login) if a["enabled"] and not a["triggered"]) if login else 0,
+                "notifications_unread": store.unread(login) if login else 0,
+                "logs_available": bool(settings.log_dir and settings.log_dir.is_dir()),
+            },
+        }
+
+    @app.get("/admin/logs", dependencies=auth)
+    def admin_logs(
+        source: Literal["gateway", "gateway-launcher", "tunnel", "tunnel-launcher"] = "gateway",
+        lines: int = Query(default=200, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        """Last lines of a launcher log (scripts/windows), with tokens and secrets blanked out."""
+        path = settings.log_dir / f"{source}.log" if settings.log_dir else None
+        if path is None or not path.is_file():
+            return {"source": source, "available": False, "lines": []}
+        with path.open("rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - LOG_TAIL_BYTES))
+            text = f.read().decode("utf-8", "replace").lstrip("\ufeff")
+        tail = text.splitlines()[-lines:]
+        return {"source": source, "available": True, "lines": [redact(line, secrets) for line in tail]}
 
     # -- live stream ------------------------------------------------------------------------
 

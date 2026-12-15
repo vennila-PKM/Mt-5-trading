@@ -66,10 +66,13 @@ Every route except `GET /health` needs `Authorization: Bearer <GATEWAY_API_TOKEN
 | GET | `/notifications?limit=100` | `{unread, items}` newest first: triggered alerts and trade events of the current account |
 | POST | `/notifications/read` | mark `{ids}` read, or all without a body |
 | DELETE | `/notifications` | delete the current account's notifications (alerts are kept) |
-| GET | `/push/devices` | `{enabled, content, devices}`: remote push setting and the phones registered for the current account (tokens masked) |
+| GET | `/push/devices` | `{enabled, content, devices}`: remote push setting and the phones registered for the current account (tokens masked; each has a stable `id`) |
 | POST | `/push/devices` | register this phone for the current account `{token, kinds: {priceAlerts, trades, orders, balance}}`; `token` is an Expo push token |
 | POST | `/push/devices/remove` | stop push to `{token}` |
 | POST | `/push/test` | send a test notification to `{token}`; returns Expo's ticket (`409` when push is off) |
+| POST | `/push/devices/{id}/remove` | stop push to the phone with this `id` (used by the admin panel, which never sees full tokens) |
+| GET | `/admin/overview` | terminal status plus gateway health: uptime, terminal reconnects, push, active alerts, unread notifications |
+| GET | `/admin/logs?source=gateway\|gateway-launcher\|tunnel\|tunnel-launcher&lines=200` | last lines of a log from `scripts/windows` (`GATEWAY_LOG_DIR`, default `%LOCALAPPDATA%\Trader\logs`), with tokens blanked out |
 | WS | `/stream` | live ticks, account, positions, pending orders and new notifications (protocol in `api.py`) |
 
 **Times.** Like MT5 itself, every `time` / `time_msc` field is the trade server's local time written

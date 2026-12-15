@@ -44,6 +44,8 @@ class Settings:
     """'full' sends titles and details as in the app; 'generic' only says what kind of event it was."""
     expo_access_token: str | None = None
     """Needed only when "enhanced push security" is switched on for the Expo project."""
+    log_dir: Path | None = None
+    """Where the Windows launchers (scripts/windows) write logs; served read-only at /admin/logs."""
     tls_cert: Path | None = None
     """Certificate chain (PEM) for serving HTTPS directly; None serves plain HTTP."""
     tls_key: Path | None = None
@@ -74,6 +76,7 @@ class Settings:
             push_enabled=(env.get("GATEWAY_PUSH") or "on").strip().lower() not in ("off", "0", "false", "no"),
             push_content=_push_content(env.get("GATEWAY_PUSH_CONTENT")),
             expo_access_token=env.get("EXPO_ACCESS_TOKEN") or None,
+            log_dir=_log_dir(env),
             **_tls_settings(env),
         )
 
@@ -137,3 +140,10 @@ def check_tls_files(cert: Path, key: Path) -> None:
 def _no_password() -> bytes:
     # Called only for an encrypted key; returning nothing makes loading fail instead of prompting on the console.
     return b""
+
+
+def _log_dir(env: Mapping[str, str]) -> Path | None:
+    if env.get("GATEWAY_LOG_DIR"):
+        return Path(env["GATEWAY_LOG_DIR"])
+    local = env.get("LOCALAPPDATA")
+    return Path(local) / "Trader" / "logs" if local else None
