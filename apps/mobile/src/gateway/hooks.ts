@@ -3,10 +3,43 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { errorMessage } from './client';
 import { useGateway } from './GatewayProvider';
-import type { SymbolDetails } from './types';
+import { submitTrade } from './submitTrade';
+import type { SymbolDetails, TradeResult } from './types';
 
-/** Full properties of one symbol, loaded once per symbol and gateway. */
-export function useSymbolDetails(name: string | undefined): { symbol: SymbolDetails | null; error: string | null } {
+/** Connecting normally takes a moment; only say prices have stopped when it lasts. */
+const NOT_LIVE_DELAY_MS = 2000;
+
+/** True when live data has stopped arriving, so the prices on screen may be old. */
+export function usePricesStopped(): boolean {
+  const { config, streamState } = useGateway();
+  const down = !!config && streamState !== 'open';
+  const [lasting, setLasting] = useState(false);
+  useEffect(() => {
+    if (!down) return;
+    const timer = setTimeout(() => setLasting(true), NOT_LIVE_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      setLasting(false);
+    };
+  }, [down]);
+  return down && lasting;
+}
+
+/** Sends an order or a close for the current account; see `submitTrade`. `what` describes it fully. */
+export function useSubmitTrade(): (what: object, send: (requestId: string) => Promise<TradeResult>) => Promise<TradeResult> {
+  const { client, account } = useGateway();
+  const accountKey = account ? `${account.login}@${account.server}` : '';
+  return useCallback(
+    (what, send) => {
+      if (!client) return Promise.reject(new Error('Connect to a gateway first.'));
+      return submitTrade(client, `${client.baseUrl}|${accountKey}|${JSON.stringify(what)}`, send);
+    },
+    [client, accountKey],
+  );
+}
+
+/** Full properties of one symbol, loaded once per symbol and gateway; `retry` loads it again after an error. */
+export function useSymbolDetails(name: string | undefined): { symbol: SymbolDetails | null; error: string | null; retry: () => void } {
   const { client } = useGateway();
   const [state, setState] = useState<{ key: string; symbol: SymbolDetails | null; error: string | null }>({
     key: '',
@@ -14,6 +47,11 @@ export function useSymbolDetails(name: string | undefined): { symbol: SymbolDeta
     error: null,
   });
   const key = name ?? '';
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => {
+    setState({ key: '', symbol: null, error: null });
+    setAttempt((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     if (!client || !name) return;
@@ -25,10 +63,10 @@ export function useSymbolDetails(name: string | undefined): { symbol: SymbolDeta
     return () => {
       active = false;
     };
-  }, [client, name]);
+  }, [client, name, attempt]);
 
   // Never return the previous symbol's details while the next one loads.
-  return state.key === key ? { symbol: state.symbol, error: state.error } : { symbol: null, error: null };
+  return state.key === key ? { symbol: state.symbol, error: state.error, retry } : { symbol: null, error: null, retry };
 }
 
 export interface TradingPermission {

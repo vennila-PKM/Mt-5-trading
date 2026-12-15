@@ -3,6 +3,7 @@ import { memo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { formatPrice, ORDER_TYPE_LABELS, orderTypeFromMt5, positionSide, type FormIssue } from '@mt5/trading-core';
 
+import { usePricesStopped } from '@/gateway/hooks';
 import type { PendingOrder, Position } from '@/gateway/types';
 import { formatProfit } from '@/lib/format';
 import { usePalette } from '@/theme/colors';
@@ -118,6 +119,18 @@ export function TradingBlockedNote({ reason }: { reason: string | null }) {
     <View style={[styles.blocked, { borderColor: c.warning }]}>
       <Ionicons name="warning-outline" size={18} color={c.warning} />
       <Text style={[styles.blockedText, { color: c.text }]}>{reason}</Text>
+    </View>
+  );
+}
+
+/** Banner shown while live data is not arriving: the prices and profit on screen may be old. */
+export function PricesStoppedNote() {
+  const c = usePalette();
+  if (!usePricesStopped()) return null;
+  return (
+    <View accessibilityRole="alert" style={[styles.blocked, { borderColor: c.warning }]}>
+      <Ionicons name="cloud-offline-outline" size={18} color={c.warning} />
+      <Text style={[styles.blockedText, { color: c.text }]}>Prices are not updating. Reconnecting to the gateway…</Text>
     </View>
   );
 }

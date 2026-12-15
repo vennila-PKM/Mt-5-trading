@@ -25,7 +25,7 @@ copy .env.example .env      # then set GATEWAY_API_TOKEN (see the comment in the
 .venv\Scripts\python -m gateway
 ```
 
-The API listens on `127.0.0.1:8000` by default. Interactive docs: `http://127.0.0.1:8000/docs`.
+The API listens on `127.0.0.1:8000` by default. With `GATEWAY_DOCS=1` in `.env`, interactive docs are at `http://127.0.0.1:8000/docs`. They answer without a token, so leave them off on a gateway that can be reached from outside.
 
 To start the gateway (and with it the MT5 terminal) at every Windows logon and restart it if it stops:
 `scripts/windows/install-autostart.ps1`. See [scripts/windows/README.md](../../scripts/windows/README.md).
@@ -55,11 +55,12 @@ Every route except `GET /health` needs `Authorization: Bearer <GATEWAY_API_TOKEN
 | GET | `/symbols/{name}/book` | market depth: `{available, levels}`; subscribes the terminal on first call, `available: false` if the broker does not publish depth |
 | DELETE | `/symbols/{name}/book` | release the terminal's depth subscription |
 | GET | `/positions`, `/orders` | open positions, pending orders |
-| POST | `/orders/check` | margin and validity of an order from the trade server, without placing it |
-| POST | `/orders` | place a market or pending order |
+| POST | `/orders/check` | margin and validity of an order from the trade server, without placing it. `margin` is the whole account's margin after the order (as in MT5), `margin_added` what this order adds to it, `margin_order` what it needs on its own |
+| POST | `/orders` | place a market or pending order; optional `request_id` (see below) |
+| GET | `/trade-requests/{request_id}` | what became of an order or close: `{state, result, error}`, `state` one of `done`, `refused`, `pending`, `unconfirmed`, `unknown` |
 | PATCH / DELETE | `/orders/{ticket}` | modify / cancel a pending order |
 | PATCH | `/positions/{ticket}` | set stop loss / take profit |
-| POST | `/positions/{ticket}/close` | close in full, or in part with `{volume}`; optional `{deviation}` in points overrides `GATEWAY_DEVIATION_POINTS` |
+| POST | `/positions/{ticket}/close` | close in full, or in part with `{volume}`; optional `{deviation}` in points overrides `GATEWAY_DEVIATION_POINTS`; optional `request_id` |
 | GET | `/history/deals`, `/history/orders` | `?from=&to=` (ISO dates, UTC; default last 30 days) |
 | GET / POST | `/alerts` | price alerts of the current account; create with `{symbol, field: bid\|ask, condition: above\|below, price, comment}` (fires once, then switches off) |
 | PATCH / DELETE | `/alerts/{id}` | change or delete an alert; `{enabled: true}` re-arms a fired one |
@@ -88,10 +89,18 @@ Errors keep the terminal's and trade server's own codes:
 | 400 | `invalid_order` | malformed request, caught before reaching the server |
 | 404 | `not_found` | unknown symbol, position or order |
 | 422 | `trade_rejected` | `stage` is `check` (terminal pre-check) or `send` (trade server); `retcode` and `comment` are MT5's |
+| 502 | `trade_unconfirmed` | the order was handed to MT5, which did not say what became of it: it may have been executed |
 | 502 | `terminal` | terminal not reachable or other terminal error, with MT5's `code` |
 
 Every order is pre-checked with `order_check` and then sent with `order_send`. Only the trade
 server's success codes (10008 placed, 10009 done, 10010 partially done) count as success.
+
+**Lost answers.** An order can reach the trade server while its answer is lost on the way back to the
+phone. With a `request_id` (8 to 64 letters, digits, `_` or `-`, new for each order) the gateway sends
+an order once: a repeat with the same id returns the first result with `duplicate: true`. An order that
+was refused, or that never left the gateway, may be repeated with the same id. Outcomes are kept in
+memory for a day, and the id is also written on the MT5 order as its magic number, so it is recognised
+after a gateway restart too (orders and deals of the last two days).
 
 **Alerts and notifications.** A background task checks price alerts and looks for new deals and
 pending-order changes every second, whether or not an app is connected. They are stored in `GATEWAY_DATA_DIR` (default `apps/gateway/data`, git-ignored).

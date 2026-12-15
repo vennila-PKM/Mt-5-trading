@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   alertDistancePoints,
@@ -12,6 +12,7 @@ import {
   type AlertField,
 } from '@mt5/trading-core';
 
+import { LoadError } from '@/components/LoadError';
 import { NumberStepper } from '@/components/trade';
 import { Button, ErrorText, Field, ListRow, Note, Segmented } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
@@ -39,22 +40,24 @@ export default function EditAlertScreen() {
   const [existing, setExisting] = useState<PriceAlert | null | undefined>(id === undefined ? null : undefined);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     if (id === undefined || !client) return;
     client
       .alerts()
       .then((list) => {
+        setError(null);
         const found = list.find((a) => a.id === id) ?? null;
         setExisting(found);
         if (!found) setError('This alert no longer exists.');
       })
       .catch((err) => setError(errorMessage(err)));
   }, [client, id]);
+  useEffect(load, [load]);
 
   return (
     <>
       <Stack.Screen options={{ title: id === undefined ? 'New price alert' : 'Price alert' }} />
-      <ErrorText message={error} />
+      <LoadError message={error} onRetry={load} />
       {existing === undefined && !error ? <ActivityIndicator style={styles.loading} /> : null}
       {existing !== undefined && !(id !== undefined && existing === null) ? (
         <AlertForm existing={existing} initialSymbol={existing?.symbol ?? params.symbol} />
@@ -76,15 +79,20 @@ function AlertForm({ existing, initialSymbol }: { existing: PriceAlert | null; i
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const { symbol } = useSymbolDetails(symbolName);
+  const { symbol, error: symbolError, retry } = useSymbolDetails(symbolName);
   const quote = useQuote(quotes, symbolName ?? '');
 
-  useEffect(() => {
+  const [listError, setListError] = useState<string | null>(null);
+  const loadList = useCallback(() => {
     client
       ?.watchedSymbols()
-      .then(setWatched)
-      .catch((err) => setError(errorMessage(err)));
+      .then((list) => {
+        setWatched(list);
+        setListError(null);
+      })
+      .catch((err) => setListError(errorMessage(err)));
   }, [client]);
+  useEffect(loadList, [loadList]);
 
   useEffect(() => {
     if (symbolName) addStreamSymbol(symbolName);
@@ -162,6 +170,11 @@ function AlertForm({ existing, initialSymbol }: { existing: PriceAlert | null; i
         {existing ? null : <Ionicons name={pickerOpen ? 'chevron-up' : 'chevron-down'} size={20} color={c.textMuted} />}
       </Pressable>
 
+      <LoadError
+        message={pickerOpen ? listError : symbolError}
+        onRetry={pickerOpen ? loadList : retry}
+      />
+
       {pickerOpen ? (
         watched ? (
           watched.map((s) => (
@@ -176,7 +189,7 @@ function AlertForm({ existing, initialSymbol }: { existing: PriceAlert | null; i
               }}
             />
           ))
-        ) : (
+        ) : listError ? null : (
           <ActivityIndicator style={styles.loading} />
         )
       ) : symbolName ? (

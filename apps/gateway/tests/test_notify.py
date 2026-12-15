@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from gateway import notify
 from gateway.api import create_app
 from gateway.config import Settings
 from gateway.notify import Store
@@ -285,3 +286,8 @@ def test_notifications_are_capped_per_account(monkeypatch):
     store.add_notification(2, "deal", "other account", "")
     assert [n["title"] for n in store.notifications(1, 10)] == ["n4", "n3", "n2"]
     assert len(store.notifications(2, 10)) == 1
+
+
+@pytest.mark.parametrize(("lots", "text"), [(0.001, "0.001"), (0.015, "0.015"), (0.1, "0.1"), (2.0, "2"), (100.0, "100"), (0.30000000000000004, "0.3")])
+def test_small_volumes_are_not_rounded_away(lots, text):
+    assert notify._volume(lots) == text

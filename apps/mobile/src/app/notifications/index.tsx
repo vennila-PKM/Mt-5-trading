@@ -3,7 +3,8 @@ import { router, Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useState, type ComponentProps } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
-import { Button, EmptyState, ErrorText } from '@/components/ui';
+import { Button, EmptyState } from '@/components/ui';
+import { LoadError } from '@/components/LoadError';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
 import type { AppNotification, NotificationKind } from '@/gateway/types';
@@ -100,7 +101,7 @@ export default function NotificationsScreen() {
           ),
         }}
       />
-      <ErrorText message={error} />
+      <LoadError message={error} onRetry={load} />
       {phoneOff ? (
         <Pressable onPress={() => router.push('/notifications/settings')} style={[styles.hint, { borderColor: c.border }]}>
           <Ionicons name="phone-portrait-outline" size={18} color={c.textMuted} />

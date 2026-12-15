@@ -11,7 +11,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from . import trading
@@ -40,9 +40,21 @@ OFFSET_RECHECK_S = 60
 LINK_ERRORS = frozenset({-10001, -10002, -10003, -10004, -10005})
 RECONNECT_INTERVAL_S = 5.0
 
+# last_error() after a lookup that worked but found nothing: RES_S_OK and RES_E_NOT_FOUND.
+NOTHING_FOUND = frozenset({1, -4})
+NO_CONNECTION = 10031  # TRADE_RETCODE_CONNECTION
+
+# order_send failed before anything was sent (RES_E_INVALID_PARAMS); any other failure leaves it open.
+NOT_SENT_ERRORS = frozenset({-2})
+# TRADE_RETCODE_TIMEOUT and TRADE_RETCODE_CONNECTION: the server's answer did not arrive.
+UNCONFIRMED_RETCODES = frozenset({10012, 10031})
+
 SYMBOL_LIST_FIELDS = ("name", "description", "path", "digits", "visible", "select", "currency_base", "currency_profit")
 # Extra fields for the quotes list: daily range, change since the previous close, trading status.
 QUOTE_FIELDS = ("point", "bid", "ask", "bidhigh", "bidlow", "price_change", "spread", "time", "trade_mode")
+
+
+DAY_FIELDS = ("bidhigh", "bidlow", "price_change")
 
 
 def search_symbols(symbols: Any, query: str) -> list[Any]:
@@ -74,6 +86,10 @@ class TerminalError(Exception):
         super().__init__(f"{code}: {message}")
         self.code = code
         self.message = message
+
+
+class TradeUnconfirmed(TerminalError):
+    """An order was handed to MT5, but MT5 did not say what became of it: it may have been executed."""
 
 
 class NotFound(Exception):
@@ -148,12 +164,27 @@ class Terminal:
             return result
 
     def _find(self, name: str, *args: Any, what: str, **kwargs: Any) -> Any:
-        """Like _call, but an empty or missing result means "not found"."""
+        """Like _call, but an empty or missing result means "not found", unless MT5 reports an error:
+        without its terminal the gateway cannot tell, and must not say a position is gone."""
         with self._lock:
             result = getattr(self.mt5, name)(*args, **kwargs)
+            if result is None and int(self.mt5.last_error()[0]) not in NOTHING_FOUND:
+                raise self._error()
         if not result:
             raise NotFound(what)
         return result
+
+    def _find_trade(self, name: str, ticket: int, what: str) -> Any:
+        """An open position or pending order. While the terminal is not connected to the trade server its
+        list may be empty, which does not mean the position or order is gone."""
+        try:
+            return self._find(name, ticket=ticket, what=f"{what} {ticket}")[0]
+        except NotFound:
+            with self._lock:
+                info = self.mt5.terminal_info()
+            if info is None or not info.connected:
+                raise TerminalError(NO_CONNECTION, "No connection to the trade server") from None
+            raise
 
     # -- connection -------------------------------------------------------------------------
 
@@ -238,6 +269,10 @@ class Terminal:
         """The trade server's clock now, in milliseconds as MT5 stamps deals; None while the offset is unknown."""
         offset = self.server_offset_s()
         return None if offset is None else int((self._clock() + offset) * 1000)
+
+    def now(self) -> datetime:
+        """The current time in UTC, from the same clock the server-time offset is measured with."""
+        return datetime.fromtimestamp(self._clock(), timezone.utc)
 
     def to_server_time(self, value: datetime) -> datetime:
         """A UTC time on the trade server's clock, as MT5 history functions expect."""
@@ -325,6 +360,15 @@ class Terminal:
                     out[name] = plain(tick)
         return out
 
+    def add_day_figures(self, ticks: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        """The same ticks with today's high, low and change, which MT5 keeps with the symbol, not the tick."""
+        out = {}
+        with self._lock:
+            for name, tick in ticks.items():
+                info = self.mt5.symbol_info(name)
+                out[name] = tick if info is None else {**tick, **{f: plain(getattr(info, f)) for f in DAY_FIELDS}}
+        return out
+
     def rates(self, name: str, timeframe: str, count: int, start: int = 0) -> list[dict[str, Any]]:
         tf = getattr(self.mt5, f"TIMEFRAME_{timeframe}", None)
         if tf is None:
@@ -380,11 +424,34 @@ class Terminal:
             raise TradeRejected(result.retcode, result.comment, request, stage="check")
         return plain(result)
 
+    def check_order(self, request: dict[str, Any]) -> dict[str, Any]:
+        """``check`` for a new order, plus what the order itself needs.
+
+        MT5's ``margin`` is that of the whole account after the order. ``margin_added`` is the part this
+        order adds (nothing for a pending order, or for one that hedges an open position), and
+        ``margin_order`` is what MT5 asks for the order on its own (None if it cannot say).
+        """
+        with self._lock:
+            before = self._call("account_info").margin
+            result = self.check(request)
+            buy = trading.is_buy(self.mt5, request["type"])
+            side = self.mt5.ORDER_TYPE_BUY if buy else self.mt5.ORDER_TYPE_SELL
+            price = request.get("stoplimit") or request["price"]
+            alone = self.mt5.order_calc_margin(side, request["symbol"], request["volume"], price)
+        return {**result, "margin_added": round(result["margin"] - before, 2), "margin_order": alone}
+
     def send(self, request: dict[str, Any]) -> dict[str, Any]:
         """Check, then send. Only a success return code from the trade server counts as done."""
         with self._lock:
             self.check(request)
-            result = self._call("order_send", **request)
+            try:
+                result = self._call("order_send", **request)
+            except TerminalError as exc:
+                if exc.code in NOT_SENT_ERRORS:
+                    raise
+                raise TradeUnconfirmed(exc.code, exc.message) from exc
+        if result.retcode in UNCONFIRMED_RETCODES:
+            raise TradeUnconfirmed(result.retcode, result.comment)
         if not trading.is_success(self.mt5, result.retcode):
             raise TradeRejected(result.retcode, result.comment, request, stage="send")
         return plain(result)
@@ -395,10 +462,10 @@ class Terminal:
         return trading.build_order(self.mt5, symbol, tick, **order)
 
     def _position(self, ticket: int) -> Any:
-        return self._find("positions_get", ticket=ticket, what=f"position {ticket}")[0]
+        return self._find_trade("positions_get", ticket, "position")
 
     def _pending(self, ticket: int) -> Any:
-        return self._find("orders_get", ticket=ticket, what=f"order {ticket}")[0]
+        return self._find_trade("orders_get", ticket, "order")
 
     def close_request(self, ticket: int, volume: float | None = None, deviation: int | None = None) -> dict[str, Any]:
         position = self._position(ticket)

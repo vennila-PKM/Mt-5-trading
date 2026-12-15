@@ -33,6 +33,10 @@
   empty uses the gateway's `GATEWAY_DEVIATION_POINTS`). Trade servers apply it only to symbols with
   instant or request execution. The filling mode is not chosen: the gateway picks one the symbol
   allows (fill-or-kill, then immediate-or-cancel, then return).
+- **No confirmation.** When the answer to an order or close is lost, the app asks the gateway what became
+  of it for about 12 seconds. If that fails as well it says that the order may have gone through. Sending
+  the same order again within 10 minutes cannot place it twice, also after leaving the screen, but not
+  after the app was restarted or when the volume, prices or symbol were changed: that is a new order.
 - **One-tap trading** skips the confirmation step for new orders (order form and the chart's Sell /
   Buy panel) once switched on and accepted. Closing, modifying and cancelling still ask.
 - **Not built:** closing a position by an opposite one (close by), and trailing stops. A trailing stop in MT5 runs inside the desktop
@@ -54,6 +58,10 @@
   bids, and fetches new bars from the gateway when a bar's period ends (at most once every two
   seconds); it never makes bars up. Bars are bid prices, as in MT5. Volumes are tick volumes (the
   number of price changes in a bar); real traded volume is not drawn.
+- **History still downloading.** The terminal answers from the history it has on disk and downloads the
+  rest afterwards, so a chart can first load with bars missing. The app asks again after 2, 7 and 22
+  seconds while there are holes (other than weekends). Bars that arrive later show when the chart is
+  opened again.
 - **Not built:** indicators, drawing objects, several charts at once, placing or dragging orders on
   the chart (other than the one-tap Sell / Buy panel), and chart colour settings. Trade lines are drawn only while their price is inside the
   visible range; the scale does not stretch to include them.
@@ -134,6 +142,9 @@
   tunnel, is a beta; its free use may change.
 - **Unstable network on the development PC.** On 2026-12-14 its internet dropped twice in an hour,
   for up to 45 seconds. Each time the tunnel reconnected by itself, and so did the app's live stream.
+- **Connection lost without notice.** The app takes 8 seconds without data as a lost connection, says that
+  prices are not updating, and reconnects (at most 10 seconds between attempts). Logging in to another
+  account can keep the gateway busy for longer than that, so the notice can appear then too.
 - **No limit on login attempts.** The access token (32+ random characters) is what stops guessing.
 - **A renewed certificate** given to the gateway itself (`GATEWAY_TLS_CERT`) takes effect only
   after a gateway restart. A reverse proxy does not have this limitation.

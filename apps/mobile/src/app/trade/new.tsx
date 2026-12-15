@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   formatPrice,
@@ -21,12 +21,13 @@ import {
 } from '@mt5/trading-core';
 
 import { accountModeLabel } from '@/components/AccountCard';
+import { LoadError } from '@/components/LoadError';
 import { PriceText } from '@/components/PriceText';
-import { NumberStepper, TradeButton, TradingBlockedNote } from '@/components/trade';
+import { NumberStepper, PricesStoppedNote, TradeButton, TradingBlockedNote } from '@/components/trade';
 import { Card, Chip, EmptyState, ErrorText, KeyValue, ListRow, Note, SectionHeader } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
-import { useSymbolDetails, useTradingPermission } from '@/gateway/hooks';
+import { useSubmitTrade, useSymbolDetails, useTradingPermission } from '@/gateway/hooks';
 import { useQuote } from '@/gateway/ticks';
 import {
   ACCOUNT_DEMO,
@@ -63,15 +64,19 @@ export default function NewOrderScreen() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadList = useCallback(() => {
     client
       ?.watchedSymbols()
-      .then(setSymbols)
+      .then((list) => {
+        setSymbols(list);
+        setListError(null);
+      })
       .catch((err) => setListError(errorMessage(err)));
   }, [client]);
+  useEffect(loadList, [loadList]);
 
   const name = chosen ?? symbols?.[0]?.name;
-  const { symbol, error } = useSymbolDetails(name);
+  const { symbol, error, retry } = useSymbolDetails(name);
 
   if (symbols && symbols.length === 0 && !chosen) {
     return <EmptyState title="No symbols" message="Add a symbol to Market Watch first, from the Quotes tab." />;
@@ -79,11 +84,13 @@ export default function NewOrderScreen() {
 
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-      {listError || error ? (
-        <View style={styles.pad}>
-          <ErrorText message={listError ?? error} />
-        </View>
-      ) : null}
+      <LoadError
+        message={error ?? listError}
+        onRetry={() => {
+          if (error) retry();
+          if (listError) loadList();
+        }}
+      />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Choose symbol"
@@ -122,6 +129,7 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
   const c = usePalette();
   const { client, quotes, account, addStreamSymbol, refreshTrade } = useGateway();
   const permission = useTradingPermission();
+  const submit = useSubmitTrade();
   const { trading } = useSettings();
   const live = useQuote(quotes, symbol.name);
   const spec = useMemo(() => formSpec(symbol), [symbol]);
@@ -228,18 +236,21 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
     setBusy(req.type);
     setSendError(null);
     try {
-      const result = await client.placeOrder(req);
-      refreshTrade().catch(() => undefined);
+      const result = await submit({ order: req }, (requestId) => client.placeOrder(req, requestId));
       const message = isPendingOrderType(req.type)
         ? `Order #${result.order} placed: ${ORDER_TYPE_LABELS[req.type]} ${formatVolume(req.volume, spec)} ${req.symbol} at ${fmtPrice(req.price)}.`
         : `Deal #${result.deal}: ${ORDER_TYPE_LABELS[req.type]} ${formatVolume(result.volume, spec)} ${req.symbol} at ${fmtPrice(result.price)}.`;
-      Alert.alert(isPendingOrderType(req.type) ? 'Order placed' : 'Order filled', message, [
+      const title = isPendingOrderType(req.type) ? 'Order placed' : 'Order filled';
+      const repeat = '\n\nThis is the order you sent before; it was not sent a second time.';
+      Alert.alert(result.duplicate ? `${title} earlier` : title, result.duplicate ? message + repeat : message, [
         { text: 'OK', onPress: () => router.back() },
       ]);
     } catch (err) {
       setSendError(errorMessage(err));
     } finally {
       setBusy(null);
+      // Also after an error: an order without an answer may be there.
+      refreshTrade().catch(() => undefined);
     }
   };
 
@@ -273,11 +284,16 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
   const marginLine = (type: OrderType) => {
     const outcome = outcomes[type];
     if (!outcome) return '…';
-    return outcome.ok ? formatMoney(outcome.result.margin, account?.currency) : 'refused';
+    if (!outcome.ok) return 'refused';
+    const { margin, margin_added, margin_order } = outcome.result;
+    // A pending order adds nothing until it fills, so show what it will need then.
+    const value = pending ? margin_order : (margin_added ?? margin - (account?.margin ?? 0));
+    return typeof value === 'number' ? formatMoney(value, account?.currency) : '—';
   };
 
   return (
     <View style={styles.form}>
+      <PricesStoppedNote />
       <TradingBlockedNote reason={permission.reason} />
       {trading.oneTap ? (
         <View style={styles.pad}>
@@ -393,7 +409,7 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
       <SectionHeader title="Margin check (from the terminal)" />
       <Card>
         {types.map((type) => (
-          <KeyValue key={type} label={pending ? 'Margin required' : `Margin (${type})`} value={marginLine(type)} />
+          <KeyValue key={type} label={pending ? 'Margin when filled' : `Margin added (${type})`} value={marginLine(type)} />
         ))}
         {types.map((type) => {
           const outcome = outcomes[type];
@@ -413,8 +429,8 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
       <View style={styles.pad}>
         <Note>
           {pending
-            ? 'Pending orders stay until filled or cancelled (good till cancelled). MT5 charges no margin for a pending order until it fills, so the check shows the margin in use now. '
-            : 'Market orders fill at the price the trade server gives; it can differ from the quote shown. '}
+            ? 'Pending orders stay until filled or cancelled (good till cancelled). MT5 charges no margin for a pending order until it fills. '
+            : 'Market orders fill at the price the trade server gives; it can differ from the quote shown. An order against a position you already have may add little or no margin. '}
           The order is checked by the MT5 terminal before it is sent, and the trade server has the final word.
         </Note>
       </View>

@@ -35,6 +35,13 @@ def test_health_is_open_but_everything_else_needs_the_token(client):
     assert client.get("/account", headers=AUTH).status_code == 200
 
 
+def test_the_api_description_is_off_unless_asked_for(mt5):
+    for enabled, status in ((False, 404), (True, 200)):
+        settings = Settings(api_token=TOKEN, monitor_interval_s=0, push_enabled=False, docs_enabled=enabled)
+        with TestClient(create_app(Terminal(mt5), settings)) as c:
+            assert [c.get(path).status_code for path in ("/docs", "/redoc", "/openapi.json")] == [status] * 3
+
+
 def test_login_success_and_failure(client):
     ok = client.post("/session/login", headers=AUTH, json={"login": 12345, "password": "secret", "server": "Demo-Server"})
     assert ok.status_code == 200
@@ -123,6 +130,19 @@ def test_order_check_endpoint_returns_margin(client, mt5):
     assert mt5.sent == []
 
 
+def test_order_check_separates_the_order_from_the_account(client, mt5):
+    """MT5's margin covers every open position; the order's own share is given next to it."""
+    mt5.account = mt5.account._replace(margin=1000.0)
+    buy = client.post("/orders/check", headers=AUTH, json={"symbol": "EURUSD", "type": "buy", "volume": 0.1}).json()
+    assert (buy["margin"], buy["margin_added"], buy["margin_order"]) == (1085.0, 85.0, 108.46)
+    assert mt5.margin_calls[-1] == (mt5.ORDER_TYPE_BUY, "EURUSD", 0.1, 1.08462)
+    limit = {"symbol": "EURUSD", "type": "sell_stop_limit", "volume": 0.1, "price": 1.07, "stoplimit": 1.075}
+    client.post("/orders/check", headers=AUTH, json=limit)
+    assert mt5.margin_calls[-1] == (mt5.ORDER_TYPE_SELL, "EURUSD", 0.1, 1.075)  # it fills at the limit price
+    mt5.calc_margin = None
+    assert client.post("/orders/check", headers=AUTH, json=limit).json()["margin_order"] is None
+
+
 def test_position_close_partial_and_modify(client, mt5):
     mt5.position_list = [Position(42, mt5.POSITION_TYPE_BUY, "EURUSD", 0.5, 1.08, 0.0, 0.0, 3.1)]
     res = client.post("/positions/42/close", headers=AUTH, json={"volume": 0.2})
@@ -183,7 +203,9 @@ def test_stream_sends_ticks_account_positions_and_orders(client):
             msg = ws.receive_json()
             seen.add(msg["type"])
             if msg["type"] == "ticks":
-                assert msg["data"]["EURUSD"]["ask"] == 1.08462
+                tick = msg["data"]["EURUSD"]
+                assert tick["ask"] == 1.08462
+                assert (tick["bidhigh"], tick["bidlow"], tick["price_change"]) == (1.0890, 1.0811, 0.27)
             if {"ticks", "account", "positions", "orders"} <= seen:
                 break
         assert {"ticks", "account", "positions", "orders"} <= seen

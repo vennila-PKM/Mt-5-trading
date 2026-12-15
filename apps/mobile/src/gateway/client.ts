@@ -16,6 +16,7 @@ import type {
   PushTicket,
   SymbolDetails,
   SymbolListItem,
+  TradeRequestOutcome,
   TradeResult,
   WatchedSymbol,
 } from './types';
@@ -42,6 +43,9 @@ const RETCODE_HINTS: Record<number, string> = {
   10018: 'The market for this symbol is closed now.',
 };
 
+/** The link to the terminal (-10001 to -10005), or the terminal's own to the trade server (10031), is down. */
+const NO_TERMINAL_CODES = new Set([-10001, -10002, -10003, -10004, -10005, 10031]);
+
 /** A message for the user. Network problems have status 0. */
 function describe(status: number, body: GatewayErrorBody | null): string {
   if (status === 401) return 'The gateway rejected the access token.';
@@ -51,12 +55,19 @@ function describe(status: number, body: GatewayErrorBody | null): string {
     case 'not_found':
       return body.message ?? 'Not found.';
     case 'terminal':
+      if (body.code !== undefined && NO_TERMINAL_CODES.has(body.code)) {
+        return 'The gateway has no connection to MT5 right now, so this was not done. It is reconnecting; try again in a few seconds.';
+      }
       return `The MT5 terminal reported an error (${body.code}): ${body.message}`;
     case 'trade_rejected': {
       const where = body.stage === 'check' ? 'The order did not pass the terminal\'s check' : 'Rejected by the trade server';
       const hint = body.retcode !== undefined ? (RETCODE_HINTS[body.retcode] ?? '') : '';
       return `${where} (${body.retcode}): ${body.comment}${hint ? `. ${hint}` : ''}`;
     }
+    case 'gateway_unreachable':
+      return 'The gateway PC cannot be reached. It may be off, asleep or without internet.';
+    case 'trade_unconfirmed':
+      return 'MT5 did not say whether the order was executed.';
     case 'invalid_order':
       return body.message ?? 'Invalid order.';
   }
@@ -166,8 +177,14 @@ export class GatewayClient {
     return this.request('POST', '/orders/check', order);
   }
 
-  placeOrder(order: OrderRequest): Promise<TradeResult> {
-    return this.request('POST', '/orders', order);
+  /** Send through `submitTrade`, which chooses `requestId`: repeating an id never places a second order. */
+  placeOrder(order: OrderRequest, requestId: string): Promise<TradeResult> {
+    return this.request('POST', '/orders', { ...order, request_id: requestId });
+  }
+
+  /** What became of an order or close whose answer was lost. */
+  tradeRequest(requestId: string, timeoutMs: number): Promise<TradeRequestOutcome> {
+    return this.request('GET', `/trade-requests/${encodeURIComponent(requestId)}`, undefined, timeoutMs);
   }
 
   /** Set a position's stop loss and take profit; 0 removes a level. */
@@ -176,8 +193,9 @@ export class GatewayClient {
   }
 
   /** Close a position in full, or in part when `volume` is given; `deviation` caps slippage in points. */
-  closePosition(ticket: number, volume?: number, deviation?: number): Promise<TradeResult> {
+  closePosition(ticket: number, requestId: string, volume?: number, deviation?: number): Promise<TradeResult> {
     return this.request('POST', `/positions/${ticket}/close`, {
+      request_id: requestId,
       ...(volume !== undefined ? { volume } : {}),
       ...(deviation !== undefined ? { deviation } : {}),
     });
@@ -275,6 +293,11 @@ export class GatewayClient {
   streamUrl(): string {
     return `${this.baseUrl.replace(/^http/, 'ws')}/stream`;
   }
+}
+
+/** The gateway's own error, for one reported inside another answer. */
+export function gatewayError(status: number, body: GatewayErrorBody): GatewayError {
+  return new GatewayError(status, body, describe(status, body));
 }
 
 export function errorMessage(err: unknown): string {

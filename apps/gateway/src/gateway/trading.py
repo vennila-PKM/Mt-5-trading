@@ -45,6 +45,10 @@ def order_type_name(mt5: Any, value: int) -> str:
     return str(value)
 
 
+def is_buy(mt5: Any, order_type: int) -> bool:
+    return order_type in (mt5.ORDER_TYPE_BUY, mt5.ORDER_TYPE_BUY_LIMIT, mt5.ORDER_TYPE_BUY_STOP, mt5.ORDER_TYPE_BUY_STOP_LIMIT)
+
+
 def pick_filling(mt5: Any, symbol: Any) -> int:
     """Choose a filling policy the symbol allows: FOK, then IOC, else RETURN."""
     mode = int(getattr(symbol, "filling_mode", 0))

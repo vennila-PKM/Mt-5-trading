@@ -3,8 +3,9 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
 
+import { LoadError } from '@/components/LoadError';
 import { OrderRow, PositionRow, profitColor, TradingBlockedNote } from '@/components/trade';
-import { Button, EmptyState, ErrorText, KeyValue } from '@/components/ui';
+import { Button, EmptyState, KeyValue } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
 import { useTradingPermission } from '@/gateway/hooks';
@@ -98,7 +99,7 @@ export default function TradeScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         ListHeaderComponent={
           <>
-            <ErrorText message={error} />
+            <LoadError message={error} onRetry={load} />
             <TradingBlockedNote reason={permission.reason} />
             {account ? (
               <View style={[styles.summary, { borderBottomColor: c.border }]}>

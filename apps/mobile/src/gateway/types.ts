@@ -85,6 +85,10 @@ export interface Tick {
   bid: number;
   ask: number;
   last: number;
+  /** Today's range and change, on ticks from the stream. Missing from older gateways. */
+  bidhigh?: number;
+  bidlow?: number;
+  price_change?: number;
 }
 
 export interface SymbolDetails extends WatchedSymbol {
@@ -174,8 +178,12 @@ export interface OrderCheckResult {
   balance: number;
   equity: number;
   profit: number;
-  /** Margin the operation needs. */
+  /** Margin of the whole account after the order, with every open position. */
   margin: number;
+  /** The part of it this order adds: 0 for a pending order, or one that hedges an open position. Missing from older gateways. */
+  margin_added?: number;
+  /** What the order needs on its own; null when MT5 cannot say. Missing from older gateways. */
+  margin_order?: number | null;
   margin_free: number;
   margin_level: number;
   comment: string;
@@ -191,6 +199,16 @@ export interface TradeResult {
   bid: number;
   ask: number;
   comment: string;
+  /** This order had already been sent; the result is that of the first time. */
+  duplicate?: boolean;
+}
+
+/** GET /trade-requests/{id}. */
+export interface TradeRequestOutcome {
+  /** `unknown`: the gateway has not seen it, and MT5 has no such order. `unconfirmed`: MT5 gave no answer. */
+  state: 'pending' | 'done' | 'refused' | 'unconfirmed' | 'unknown';
+  result: TradeResult | null;
+  error: (GatewayErrorBody & { status: number }) | null;
 }
 
 /** What a gateway notification is about. */

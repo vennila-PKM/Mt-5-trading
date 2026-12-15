@@ -50,17 +50,18 @@ SymbolInfo = namedtuple(
     "currency_base currency_profit currency_margin bid ask bidhigh bidlow price_change spread time trade_mode",
 )
 Tick = namedtuple("Tick", "time bid ask last volume time_msc flags volume_real")
-Position = namedtuple("Position", "ticket type symbol volume price_open sl tp profit")
-Order = namedtuple("Order", "ticket type symbol volume_current price_open sl tp type_time time_expiration")
+Position = namedtuple("Position", "ticket type symbol volume price_open sl tp profit magic", defaults=(0,))
+Order = namedtuple("Order", "ticket type symbol volume_current price_open sl tp type_time time_expiration magic", defaults=(0,))
 CheckResult = namedtuple("CheckResult", "retcode balance equity profit margin margin_free margin_level comment request")
 SendResult = namedtuple("SendResult", "retcode deal order volume price bid ask comment request_id retcode_external request")
 Account = namedtuple("Account", "login trade_mode leverage balance equity margin margin_free margin_level currency server")
 TerminalInfo = namedtuple("TerminalInfo", "connected trade_allowed name")
 BookInfo = namedtuple("BookInfo", "type price volume volume_dbl")
 Deal = namedtuple(
-    "Deal", "ticket order time type entry reason position_id volume price profit swap commission fee symbol comment"
+    "Deal", "ticket order time type entry reason position_id volume price profit swap commission fee symbol comment magic",
+    defaults=(0,),
 )
-HistoryOrder = namedtuple("HistoryOrder", "ticket state type symbol volume_initial price_open")
+HistoryOrder = namedtuple("HistoryOrder", "ticket state type symbol volume_initial price_open magic", defaults=(0,))
 
 EURUSD = SymbolInfo(
     "EURUSD", "Euro vs US Dollar", "Forex\\EURUSD", 5, 0.00001, True, True, 1, 0.00001, 1.0,
@@ -87,6 +88,8 @@ class FakeMT5:
         self.valid_login = (12345, "secret", "Demo-Server")
         self.checked: list[dict[str, Any]] = []
         self.sent: list[dict[str, Any]] = []
+        self.margin_calls: list[tuple[int, str, float, float]] = []
+        self.calc_margin: float | None = 108.46
         self.history_calls: list[tuple[Any, Any]] = []
         self.initialized_with: dict[str, Any] | None = None
         # EURUSD publishes depth (two asks, two bids); other symbols do not.
@@ -214,6 +217,10 @@ class FakeMT5:
         self.checked.append(request)
         comment = "Done" if self.check_retcode == 0 else "No money"
         return CheckResult(self.check_retcode, 10_000.0, 10_000.0, 0.0, 1085.0, 8915.0, 921.6, comment, request)
+
+    def order_calc_margin(self, action: int, symbol: str, volume: float, price: float) -> float | None:
+        self.margin_calls.append((action, symbol, volume, price))
+        return self.calc_margin
 
     def order_send(self, *args: Any, **request: Any) -> SendResult | None:
         if args:

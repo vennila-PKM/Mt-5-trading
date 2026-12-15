@@ -10,9 +10,9 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Path as PathParam, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
@@ -22,6 +22,7 @@ from .notify import Monitor, Store
 from .push import TOKEN_PATTERN, PushSender, device_id, mask
 from .terminal import NotFound, Terminal, TerminalError, TradeRejected
 from .trading import InvalidOrder, OrderType
+from .requests import REQUEST_ID_PATTERN, TradeRequests, TradeUnconfirmed
 
 MAX_BARS = 5000
 MAX_SYMBOLS = 1000
@@ -45,6 +46,9 @@ class OrderIn(BaseModel):
     tp: float = Field(default=0.0, ge=0)
     deviation: int | None = Field(default=None, ge=0)
     comment: str = Field(default="", max_length=31)
+    request_id: str | None = Field(
+        default=None, pattern=REQUEST_ID_PATTERN, description="Chosen by the app; repeating it never sends the order twice"
+    )
 
 
 class StopsIn(BaseModel):
@@ -55,6 +59,9 @@ class StopsIn(BaseModel):
 class CloseIn(BaseModel):
     volume: float | None = Field(default=None, gt=0, description="Omit to close the whole position")
     deviation: int | None = Field(default=None, ge=0, description="Maximum slippage in points; omit for the gateway default")
+    request_id: str | None = Field(
+        default=None, pattern=REQUEST_ID_PATTERN, description="Chosen by the app; repeating it never sends the order twice"
+    )
 
 
 class AlertIn(BaseModel):
@@ -139,9 +146,13 @@ def redact(line: str, secrets: list[str]) -> str:
 def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool = True) -> FastAPI:
     store = Store(settings.data_dir / "notifications.json" if settings.data_dir else None)
     monitor = Monitor(terminal, store)
+    requests = TradeRequests(terminal)
     push = PushSender(store, content=settings.push_content, access_token=settings.expo_access_token)
     if settings.push_enabled:
         monitor.listen(push.enqueue)
+
+    # The API description answers without a token, so it is served only when asked for.
+    docs = {} if settings.docs_enabled else {"docs_url": None, "redoc_url": None, "openapi_url": None}
 
     async def run_monitor() -> None:
         while True:
@@ -171,10 +182,11 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
             if manage_terminal:
                 terminal.stop()
 
-    app = FastAPI(title="MT5 gateway", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="MT5 gateway", version="0.1.0", lifespan=lifespan, **docs)
     started_at_ms = int(time.time() * 1000)
     secrets = [s for s in (settings.api_token, settings.expo_access_token) if s]
     app.state.monitor = monitor
+    app.state.requests = requests
     app.state.push = push
     bearer = HTTPBearer(auto_error=False)
 
@@ -185,28 +197,31 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
         if creds is None or not token_ok(creds.credentials):
             raise HTTPException(401, "missing or invalid token", headers={"WWW-Authenticate": "Bearer"})
 
+    def error_body(exc: Exception) -> tuple[int, dict[str, Any]] | None:
+        """HTTP status and body for the errors the API reports; None for anything else."""
+        if isinstance(exc, TradeUnconfirmed):
+            return 502, {"error": "trade_unconfirmed", "code": exc.code, "message": exc.message}
+        if isinstance(exc, TerminalError):
+            auth_failed = exc.code == getattr(terminal.mt5, "RES_E_AUTH_FAILED", -6)
+            return 400 if auth_failed else 502, {
+                "error": "login_failed" if auth_failed else "terminal", "code": exc.code, "message": exc.message,
+            }
+        if isinstance(exc, TradeRejected):
+            return 422, {"error": "trade_rejected", "stage": exc.stage, "retcode": exc.retcode, "comment": exc.comment}
+        if isinstance(exc, NotFound):
+            return 404, {"error": "not_found", "message": f"{exc} not found"}
+        if isinstance(exc, InvalidOrder):
+            return 400, {"error": "invalid_order", "message": str(exc)}
+        return None
+
     @app.exception_handler(TerminalError)
-    async def _terminal_error(_: Request, exc: TerminalError) -> JSONResponse:
-        auth_failed = exc.code == getattr(terminal.mt5, "RES_E_AUTH_FAILED", -6)
-        return JSONResponse(
-            status_code=400 if auth_failed else 502,
-            content={"error": "login_failed" if auth_failed else "terminal", "code": exc.code, "message": exc.message},
-        )
-
     @app.exception_handler(TradeRejected)
-    async def _trade_rejected(_: Request, exc: TradeRejected) -> JSONResponse:
-        return JSONResponse(
-            status_code=422,
-            content={"error": "trade_rejected", "stage": exc.stage, "retcode": exc.retcode, "comment": exc.comment},
-        )
-
     @app.exception_handler(NotFound)
-    async def _not_found(_: Request, exc: NotFound) -> JSONResponse:
-        return JSONResponse(status_code=404, content={"error": "not_found", "message": f"{exc} not found"})
-
     @app.exception_handler(InvalidOrder)
-    async def _invalid(_: Request, exc: InvalidOrder) -> JSONResponse:
-        return JSONResponse(status_code=400, content={"error": "invalid_order", "message": str(exc)})
+    async def _known_error(_: Request, exc: Exception) -> JSONResponse:
+        described = error_body(exc)
+        assert described is not None
+        return JSONResponse(status_code=described[0], content=described[1])
 
     @app.get("/health")
     def health() -> dict[str, bool]:
@@ -284,17 +299,28 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
         return terminal.orders(symbol)
 
     def _order_request(body: OrderIn) -> dict[str, Any]:
-        fields = body.model_dump(exclude={"type"}, exclude_none=True)
+        fields = body.model_dump(exclude={"type", "request_id"}, exclude_none=True)
         return terminal.order_request(order_type=body.type, **fields)
 
     @app.post("/orders/check", dependencies=auth)
     def check_order(body: OrderIn) -> dict[str, Any]:
-        """Margin and validity of an order, as the trade server would see it, without placing it."""
-        return terminal.check(_order_request(body))
+        """Margin and validity of an order, as the trade server would see it, without placing it.
+        ``margin`` is the account's margin after the order, ``margin_added`` the order's share of it, and
+        ``margin_order`` what the order needs on its own."""
+        return terminal.check_order(_order_request(body))
 
     @app.post("/orders", dependencies=auth)
     def place_order(body: OrderIn) -> dict[str, Any]:
-        return terminal.send(_order_request(body))
+        """With a ``request_id``, a repeat of an order already sent returns its result and ``duplicate: true``."""
+        return requests.submit(body.request_id, {"order": body.model_dump()}, lambda: _order_request(body))
+
+    @app.get("/trade-requests/{request_id}", dependencies=auth)
+    def trade_request(request_id: Annotated[str, PathParam(pattern=REQUEST_ID_PATTERN)]) -> dict[str, Any]:
+        """What became of an order whose answer was lost. ``state``: ``done`` (with ``result``), ``refused``
+        (with ``error``), ``pending``, ``unconfirmed`` (MT5 gave no answer) or ``unknown`` (never sent)."""
+        state, result, error = requests.outcome(request_id)
+        described = error_body(error) if error else None
+        return {"state": state, "result": result, "error": {"status": described[0], **described[1]} if described else None}
 
     @app.patch("/orders/{ticket}", dependencies=auth)
     def modify_order(ticket: int, body: ModifyOrderIn) -> dict[str, Any]:
@@ -311,7 +337,11 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
     @app.post("/positions/{ticket}/close", dependencies=auth)
     def close_position(ticket: int, body: CloseIn | None = None) -> dict[str, Any]:
         body = body or CloseIn()
-        return terminal.send(terminal.close_request(ticket, body.volume, body.deviation))
+        return requests.submit(
+            body.request_id,
+            {"close": ticket, **body.model_dump()},
+            lambda: terminal.close_request(ticket, body.volume, body.deviation),
+        )
 
     # -- history ----------------------------------------------------------------------------
 
@@ -448,7 +478,8 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
     async def stream(ws: WebSocket) -> None:
         """Protocol (JSON messages):
         client → {"type":"auth","token":...} first, then {"type":"subscribe"|"unsubscribe","symbols":[...]}
-        server → {"type":"ticks","data":{symbol: tick}} for symbols whose tick changed,
+        server → {"type":"ticks","data":{symbol: tick}} for symbols whose tick changed, with the day's
+                 bidhigh, bidlow and price_change,
                  {"type":"account","data":...}, {"type":"positions","data":[...]} and
                  {"type":"orders","data":[...]} (pending orders) about once a second, and
                  {"type":"notification","data":...} as alerts trigger and trade events happen.
@@ -492,7 +523,8 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
                     changed = {s: t for s, t in ticks.items() if t.get("time_msc") != last_seen.get(s)}
                     if changed:
                         last_seen.update({s: t.get("time_msc") for s, t in changed.items()})
-                        await ws.send_json({"type": "ticks", "data": changed})
+                        data = await asyncio.to_thread(terminal.add_day_figures, changed)
+                        await ws.send_json({"type": "ticks", "data": data})
                 if n % account_every == 0:
                     try:
                         account_data = await asyncio.to_thread(terminal.account)

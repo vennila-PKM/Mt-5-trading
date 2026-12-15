@@ -53,8 +53,8 @@ Tests: `npm test`. They need no dependencies; CI runs them.
   Cloudflare may change that.
 - **Privacy:** Cloudflare terminates HTTPS, so traffic (access token, account data, orders) is
   readable on Cloudflare's servers before it enters the tunnel.
-- **Exposure:** anyone who knows the address can reach the gateway's open endpoints (`/health`,
-  `/docs`). Everything else needs the access token.
+- **Exposure:** anyone who knows the address can reach the gateway's open endpoint, `/health`.
+  Everything else needs the access token. Keep `GATEWAY_DOCS` off: it would serve the API description to anyone.
 - **Offline PC:** when the gateway PC sleeps (Windows' power settings decide when), loses its network or is switched off, the app shows
   the gateway as unreachable. The live stream reconnects by itself when the PC is back.
 - **Changing the address:** the address comes from the Worker name (`trader-gateway`) and the

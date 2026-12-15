@@ -13,11 +13,12 @@ import {
   type FormField,
 } from '@mt5/trading-core';
 
-import { NumberStepper, profitColor, TradeButton, TradingBlockedNote } from '@/components/trade';
+import { LoadError } from '@/components/LoadError';
+import { NumberStepper, PricesStoppedNote, profitColor, TradeButton, TradingBlockedNote } from '@/components/trade';
 import { Button, Card, EmptyState, ErrorText, KeyValue, Note, SectionHeader } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
-import { useSymbolDetails, useTradingPermission } from '@/gateway/hooks';
+import { useSubmitTrade, useSymbolDetails, useTradingPermission } from '@/gateway/hooks';
 import { useQuote } from '@/gateway/ticks';
 import { usePosition } from '@/gateway/trade';
 import type { Position, SymbolDetails } from '@/gateway/types';
@@ -30,7 +31,7 @@ export default function PositionScreen() {
   const { ticket } = useLocalSearchParams<{ ticket: string }>();
   const { trade, refreshTrade } = useGateway();
   const position = usePosition(trade, Number(ticket));
-  const { symbol, error } = useSymbolDetails(position?.symbol);
+  const { symbol, error, retry } = useSymbolDetails(position?.symbol);
 
   // Opened from a link before the stream delivered positions: load them now.
   useEffect(() => {
@@ -53,11 +54,7 @@ export default function PositionScreen() {
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
       <Stack.Screen options={{ title: `Position #${ticket}` }} />
-      {error ? (
-        <View style={styles.pad}>
-          <ErrorText message={error} />
-        </View>
-      ) : null}
+      <LoadError message={error} onRetry={retry} />
       {position && symbol ? <PositionDetails position={position} symbol={symbol} /> : <ActivityIndicator style={styles.loading} />}
     </ScrollView>
   );
@@ -67,6 +64,7 @@ function PositionDetails({ position, symbol }: { position: Position; symbol: Sym
   const c = usePalette();
   const { client, quotes, account, addStreamSymbol, refreshTrade } = useGateway();
   const permission = useTradingPermission();
+  const submit = useSubmitTrade();
   const live = useQuote(quotes, symbol.name);
   const spec = useMemo(() => formSpec(symbol), [symbol]);
   const digits = symbol.digits;
@@ -104,6 +102,7 @@ function PositionDetails({ position, symbol }: { position: Position; symbol: Sym
       done();
     } catch (err) {
       setActionError(errorMessage(err));
+      refreshTrade().catch(() => undefined);
     } finally {
       setBusy(null);
     }
@@ -132,7 +131,11 @@ function PositionDetails({ position, symbol }: { position: Position; symbol: Sym
           onPress: () =>
             run(
               'close',
-              () => client!.closePosition(position.ticket, partial ? volume : undefined, settings.get().trading.deviation ?? undefined),
+              () =>
+                // The position's volume is part of the key: closing the same amount of what is left is a new close.
+                submit({ close: position.ticket, of: position.volume, volume: partial ? volume : null }, (requestId) =>
+                  client!.closePosition(position.ticket, requestId, partial ? volume : undefined, settings.get().trading.deviation ?? undefined),
+                ),
               () => {
                 if (!partial) router.back();
               },
@@ -154,6 +157,7 @@ function PositionDetails({ position, symbol }: { position: Position; symbol: Sym
           {formatProfit(position.profit)} {account?.currency}
         </Text>
       </View>
+      <PricesStoppedNote />
       <TradingBlockedNote reason={permission.reason} />
 
       <Card>

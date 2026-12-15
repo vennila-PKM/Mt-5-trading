@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { AppState } from 'react-native';
+
 import { attachPushGateway, detachPushGateway, initPhoneNotifications, presentOnPhone, syncRemotePush } from '@/lib/phoneNotifications';
 
 import { GatewayClient } from './client';
@@ -153,8 +155,13 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
     streamRef.current = stream;
     stream.setSymbols(symbolsRef.current);
     stream.start();
+    // Timers stand still in the background, so check the connection as soon as the app is back.
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') stream.wake();
+    });
     return () => {
       active = false;
+      appState.remove();
       stream.stop();
       streamRef.current = null;
     };
