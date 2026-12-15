@@ -43,6 +43,9 @@ const RETCODE_HINTS: Record<number, string> = {
   10018: 'The market for this symbol is closed now.',
 };
 
+/** The link to the terminal (-10001 to -10005), or the terminal's own to the trade server (10031), is down. */
+const NO_TERMINAL_CODES = new Set([-10001, -10002, -10003, -10004, -10005, 10031]);
+
 /** A message for the user. Network problems have status 0. */
 function describe(status: number, body: GatewayErrorBody | null): string {
   if (status === 401) return 'The gateway rejected the access token.';
@@ -52,6 +55,9 @@ function describe(status: number, body: GatewayErrorBody | null): string {
     case 'not_found':
       return body.message ?? 'Not found.';
     case 'terminal':
+      if (body.code !== undefined && NO_TERMINAL_CODES.has(body.code)) {
+        return 'The gateway has no connection to MT5 right now, so this was not done. It is reconnecting; try again in a few seconds.';
+      }
       return `The MT5 terminal reported an error (${body.code}): ${body.message}`;
     case 'trade_rejected': {
       const where = body.stage === 'check' ? 'The order did not pass the terminal\'s check' : 'Rejected by the trade server';

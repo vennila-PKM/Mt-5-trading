@@ -55,7 +55,7 @@ Every route except `GET /health` needs `Authorization: Bearer <GATEWAY_API_TOKEN
 | GET | `/symbols/{name}/book` | market depth: `{available, levels}`; subscribes the terminal on first call, `available: false` if the broker does not publish depth |
 | DELETE | `/symbols/{name}/book` | release the terminal's depth subscription |
 | GET | `/positions`, `/orders` | open positions, pending orders |
-| POST | `/orders/check` | margin and validity of an order from the trade server, without placing it |
+| POST | `/orders/check` | margin and validity of an order from the trade server, without placing it. `margin` is the whole account's margin after the order (as in MT5), `margin_added` what this order adds to it, `margin_order` what it needs on its own |
 | POST | `/orders` | place a market or pending order; optional `request_id` (see below) |
 | GET | `/trade-requests/{request_id}` | what became of an order or close: `{state, result, error}`, `state` one of `done`, `refused`, `pending`, `unconfirmed`, `unknown` |
 | PATCH / DELETE | `/orders/{ticket}` | modify / cancel a pending order |

@@ -277,7 +277,11 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
   const marginLine = (type: OrderType) => {
     const outcome = outcomes[type];
     if (!outcome) return '…';
-    return outcome.ok ? formatMoney(outcome.result.margin, account?.currency) : 'refused';
+    if (!outcome.ok) return 'refused';
+    const { margin, margin_added, margin_order } = outcome.result;
+    // A pending order adds nothing until it fills, so show what it will need then.
+    const value = pending ? margin_order : (margin_added ?? margin - (account?.margin ?? 0));
+    return typeof value === 'number' ? formatMoney(value, account?.currency) : '—';
   };
 
   return (
@@ -398,7 +402,7 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
       <SectionHeader title="Margin check (from the terminal)" />
       <Card>
         {types.map((type) => (
-          <KeyValue key={type} label={pending ? 'Margin required' : `Margin (${type})`} value={marginLine(type)} />
+          <KeyValue key={type} label={pending ? 'Margin when filled' : `Margin added (${type})`} value={marginLine(type)} />
         ))}
         {types.map((type) => {
           const outcome = outcomes[type];
@@ -418,8 +422,8 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
       <View style={styles.pad}>
         <Note>
           {pending
-            ? 'Pending orders stay until filled or cancelled (good till cancelled). MT5 charges no margin for a pending order until it fills, so the check shows the margin in use now. '
-            : 'Market orders fill at the price the trade server gives; it can differ from the quote shown. '}
+            ? 'Pending orders stay until filled or cancelled (good till cancelled). MT5 charges no margin for a pending order until it fills. '
+            : 'Market orders fill at the price the trade server gives; it can differ from the quote shown. An order against a position you already have may add little or no margin. '}
           The order is checked by the MT5 terminal before it is sent, and the trade server has the final word.
         </Note>
       </View>

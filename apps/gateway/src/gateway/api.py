@@ -280,8 +280,10 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
 
     @app.post("/orders/check", dependencies=auth)
     def check_order(body: OrderIn) -> dict[str, Any]:
-        """Margin and validity of an order, as the trade server would see it, without placing it."""
-        return terminal.check(_order_request(body))
+        """Margin and validity of an order, as the trade server would see it, without placing it.
+        ``margin`` is the account's margin after the order, ``margin_added`` the order's share of it, and
+        ``margin_order`` what the order needs on its own."""
+        return terminal.check_order(_order_request(body))
 
     @app.post("/orders", dependencies=auth)
     def place_order(body: OrderIn) -> dict[str, Any]:

@@ -116,7 +116,11 @@ def test_order_check_reports_margin(client):
     if res.status_code == 422 and res.json()["retcode"] == 10027:
         pytest.skip("Algo Trading is disabled in the terminal")
     assert res.status_code == 200, res.text
-    assert res.json()["margin"] > 0
+    body = res.json()
+    assert body["margin_order"] > 0
+    # Nothing else open for the symbol: the order adds exactly what it needs on its own.
+    if not client.get(f"/positions?symbol={SYMBOL}", headers=AUTH).json():
+        assert body["margin_added"] == pytest.approx(body["margin_order"], abs=0.05)
 
 
 def test_stream_delivers_live_ticks(client):
