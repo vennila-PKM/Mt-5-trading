@@ -4,9 +4,12 @@ import {
   applyTick,
   barAtX,
   barPeriodEnd,
+  barsToRefresh,
   barX,
   clampViewport,
+  hasHoles,
   mergeBars,
+  mergeNewest,
   niceTicks,
   pan,
   priceRange,
@@ -128,4 +131,46 @@ describe('time axis', () => {
     eq(timeLabelIndexes(0, 50, 10, 80), [0, 8, 16, 24, 32, 40, 48]);
     eq(timeLabelIndexes(3, 20, 10, 80), [8, 16]);
   });
+});
+
+describe('catching up after a pause', () => {
+  const series = (from: number, count: number, step = 60) => Array.from({ length: count }, (_, i) => bar(from + i * step, 1, 2, 0, 1));
+
+  it('asks for every bar missed, within the maximum', () => {
+    eq(barsToRefresh(T, T + 61, 'M1', 1000), 4);
+    eq(barsToRefresh(T, T + 20 * 60 + 5, 'M1', 1000), 23);
+    eq(barsToRefresh(T, T + 3 * 86400, 'M1', 1000), 1000);
+    eq(barsToRefresh(T, T - 5, 'M1', 1000), 2);
+  });
+
+  it('leaves no hole after 20 minutes away', () => {
+    const server = series(T, 40);
+    const had = server.slice(0, 20);
+    const count = barsToRefresh(had.at(-1)!.time, server.at(-1)!.time + 5, 'M1', 1000);
+    const merged = mergeNewest(had, server.slice(-count));
+    eq(merged.length, 40);
+    eq(hasHoles(merged, 'M1'), false);
+  });
+
+  it('drops old bars the new ones do not reach', () => {
+    const newest = series(T + 5000 * 60, 10);
+    eq(mergeNewest(series(T, 20), newest), newest);
+    eq(mergeNewest([], newest), newest);
+    eq(mergeNewest(newest, []), newest);
+  });
+});
+
+describe('hasHoles', () => {
+  const at = (...times: number[]) => times.map((t) => bar(t, 1, 2, 0, 1));
+  it('finds missing hours but accepts a weekend', () => {
+    eq(hasHoles(at(T, T + 3600, T + 7200), 'H1'), false);
+    eq(hasHoles(at(T, T + 11 * 3600), 'H1'), true);
+    const friday = Date.UTC(2026, 11, 11, 23, 0) / 1000;
+    eq(hasHoles(at(friday, friday + 49 * 3600), 'H1'), false);
+    eq(hasHoles(at(friday, friday + 5 * 86400), 'H1'), true);
+  });
+  it('knows calendar months', () => {
+    eq(hasHoles(at(Date.UTC(2026, 0, 1) / 1000, Date.UTC(2026, 1, 1) / 1000, Date.UTC(2026, 2, 1) / 1000), 'MN1'), false);
+  });
+  it('has none in an empty list', () => eq(hasHoles([], 'M1'), false));
 });

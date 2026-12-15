@@ -22,11 +22,11 @@ import {
 
 import { accountModeLabel } from '@/components/AccountCard';
 import { PriceText } from '@/components/PriceText';
-import { NumberStepper, TradeButton, TradingBlockedNote } from '@/components/trade';
+import { NumberStepper, PricesStoppedNote, TradeButton, TradingBlockedNote } from '@/components/trade';
 import { Card, Chip, EmptyState, ErrorText, KeyValue, ListRow, Note, SectionHeader } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
-import { useSymbolDetails, useTradingPermission } from '@/gateway/hooks';
+import { useSubmitTrade, useSymbolDetails, useTradingPermission } from '@/gateway/hooks';
 import { useQuote } from '@/gateway/ticks';
 import {
   ACCOUNT_DEMO,
@@ -122,6 +122,7 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
   const c = usePalette();
   const { client, quotes, account, addStreamSymbol, refreshTrade } = useGateway();
   const permission = useTradingPermission();
+  const submit = useSubmitTrade();
   const { trading } = useSettings();
   const live = useQuote(quotes, symbol.name);
   const spec = useMemo(() => formSpec(symbol), [symbol]);
@@ -228,18 +229,21 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
     setBusy(req.type);
     setSendError(null);
     try {
-      const result = await client.placeOrder(req);
-      refreshTrade().catch(() => undefined);
+      const result = await submit({ order: req }, (requestId) => client.placeOrder(req, requestId));
       const message = isPendingOrderType(req.type)
         ? `Order #${result.order} placed: ${ORDER_TYPE_LABELS[req.type]} ${formatVolume(req.volume, spec)} ${req.symbol} at ${fmtPrice(req.price)}.`
         : `Deal #${result.deal}: ${ORDER_TYPE_LABELS[req.type]} ${formatVolume(result.volume, spec)} ${req.symbol} at ${fmtPrice(result.price)}.`;
-      Alert.alert(isPendingOrderType(req.type) ? 'Order placed' : 'Order filled', message, [
+      const title = isPendingOrderType(req.type) ? 'Order placed' : 'Order filled';
+      const repeat = '\n\nThis is the order you sent before; it was not sent a second time.';
+      Alert.alert(result.duplicate ? `${title} earlier` : title, result.duplicate ? message + repeat : message, [
         { text: 'OK', onPress: () => router.back() },
       ]);
     } catch (err) {
       setSendError(errorMessage(err));
     } finally {
       setBusy(null);
+      // Also after an error: an order without an answer may be there.
+      refreshTrade().catch(() => undefined);
     }
   };
 
@@ -278,6 +282,7 @@ function OrderForm({ symbol }: { symbol: SymbolDetails }) {
 
   return (
     <View style={styles.form}>
+      <PricesStoppedNote />
       <TradingBlockedNote reason={permission.reason} />
       {trading.oneTap ? (
         <View style={styles.pad}>

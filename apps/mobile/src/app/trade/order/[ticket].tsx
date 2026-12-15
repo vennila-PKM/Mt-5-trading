@@ -15,7 +15,7 @@ import {
   type OrderType,
 } from '@mt5/trading-core';
 
-import { NumberStepper, TradeButton, TradingBlockedNote } from '@/components/trade';
+import { NumberStepper, PricesStoppedNote, TradeButton, TradingBlockedNote } from '@/components/trade';
 import { Button, Card, EmptyState, ErrorText, KeyValue, Note, SectionHeader } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
@@ -166,6 +166,7 @@ function OrderDetails({ order, type, symbol }: { order: PendingOrder; type: Orde
           Market: bid {formatPrice(bid, digits)} · ask {formatPrice(ask, digits)}
         </Text>
       </View>
+      <PricesStoppedNote />
       <TradingBlockedNote reason={permission.reason} />
 
       <Card>

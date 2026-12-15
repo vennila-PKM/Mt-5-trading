@@ -11,7 +11,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from . import trading
@@ -39,6 +39,11 @@ OFFSET_RECHECK_S = 60
 # fails until initialize() runs again. Seen when the terminal updated itself and restarted.
 LINK_ERRORS = frozenset({-10001, -10002, -10003, -10004, -10005})
 RECONNECT_INTERVAL_S = 5.0
+
+# order_send failed before anything was sent (RES_E_INVALID_PARAMS); any other failure leaves it open.
+NOT_SENT_ERRORS = frozenset({-2})
+# TRADE_RETCODE_TIMEOUT and TRADE_RETCODE_CONNECTION: the server's answer did not arrive.
+UNCONFIRMED_RETCODES = frozenset({10012, 10031})
 
 SYMBOL_LIST_FIELDS = ("name", "description", "path", "digits", "visible", "select", "currency_base", "currency_profit")
 # Extra fields for the quotes list: daily range, change since the previous close, trading status.
@@ -74,6 +79,10 @@ class TerminalError(Exception):
         super().__init__(f"{code}: {message}")
         self.code = code
         self.message = message
+
+
+class TradeUnconfirmed(TerminalError):
+    """An order was handed to MT5, but MT5 did not say what became of it: it may have been executed."""
 
 
 class NotFound(Exception):
@@ -239,6 +248,10 @@ class Terminal:
         offset = self.server_offset_s()
         return None if offset is None else int((self._clock() + offset) * 1000)
 
+    def now(self) -> datetime:
+        """The current time in UTC, from the same clock the server-time offset is measured with."""
+        return datetime.fromtimestamp(self._clock(), timezone.utc)
+
     def to_server_time(self, value: datetime) -> datetime:
         """A UTC time on the trade server's clock, as MT5 history functions expect."""
         return value + timedelta(seconds=self.server_offset_s() or 0)
@@ -384,7 +397,14 @@ class Terminal:
         """Check, then send. Only a success return code from the trade server counts as done."""
         with self._lock:
             self.check(request)
-            result = self._call("order_send", **request)
+            try:
+                result = self._call("order_send", **request)
+            except TerminalError as exc:
+                if exc.code in NOT_SENT_ERRORS:
+                    raise
+                raise TradeUnconfirmed(exc.code, exc.message) from exc
+        if result.retcode in UNCONFIRMED_RETCODES:
+            raise TradeUnconfirmed(result.retcode, result.comment)
         if not trading.is_success(self.mt5, result.retcode):
             raise TradeRejected(result.retcode, result.comment, request, stage="send")
         return plain(result)

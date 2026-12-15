@@ -8,14 +8,15 @@ import {
   ORDER_TYPE_LABELS,
   parseDecimal,
   stepVolume,
+  UnconfirmedTradeError,
   validateVolume,
 } from '@mt5/trading-core';
 
 import { TradeButton } from '@/components/trade';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
-import { useTradingPermission } from '@/gateway/hooks';
-import { TRADE_MODE_FULL, TRADE_MODE_LABELS, type SymbolDetails } from '@/gateway/types';
+import { useSubmitTrade, useTradingPermission } from '@/gateway/hooks';
+import { TRADE_MODE_FULL, TRADE_MODE_LABELS, type OrderRequest, type SymbolDetails } from '@/gateway/types';
 import { useSettings } from '@/lib/settings';
 import { formSpec, sideAllowed } from '@/lib/spec';
 import { usePalette } from '@/theme/colors';
@@ -32,6 +33,7 @@ export function QuickTradePanel({ symbol, bid, ask }: { symbol: SymbolDetails; b
   const { client, refreshTrade } = useGateway();
   const { trading } = useSettings();
   const permission = useTradingPermission();
+  const submit = useSubmitTrade();
   const spec = useMemo(() => formSpec(symbol), [symbol]);
   const [volumeText, setVolumeText] = useState(() => formatVolume(initialOrderVolume(trading.defaultVolume, spec), spec));
   const [busy, setBusy] = useState<'buy' | 'sell' | null>(null);
@@ -53,18 +55,20 @@ export function QuickTradePanel({ symbol, bid, ask }: { symbol: SymbolDetails; b
     setBusy(side);
     setResult(null);
     try {
-      const res = await client.placeOrder({
+      const order: OrderRequest = {
         symbol: symbol.name,
         type: side,
         volume,
         ...(trading.deviation !== null ? { deviation: trading.deviation } : {}),
-      });
-      refreshTrade().catch(() => undefined);
-      setResult(`${ORDER_TYPE_LABELS[side]} ${formatVolume(res.volume, spec)} ${symbol.name} at ${formatPrice(res.price, symbol.digits)} · deal #${res.deal}`);
+      };
+      const res = await submit({ order }, (requestId) => client.placeOrder(order, requestId));
+      setResult(`${res.duplicate ? 'Already sent, not repeated: ' : ''}${ORDER_TYPE_LABELS[side]} ${formatVolume(res.volume, spec)} ${symbol.name} at ${formatPrice(res.price, symbol.digits)} · deal #${res.deal}`);
     } catch (err) {
-      Alert.alert(`${ORDER_TYPE_LABELS[side]} not filled`, errorMessage(err));
+      const what = err instanceof UnconfirmedTradeError ? 'not confirmed' : 'not filled';
+      Alert.alert(`${ORDER_TYPE_LABELS[side]} ${what}`, errorMessage(err));
     } finally {
       setBusy(null);
+      refreshTrade().catch(() => undefined);
     }
   };
 

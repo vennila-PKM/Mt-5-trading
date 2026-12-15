@@ -16,6 +16,7 @@ import type {
   PushTicket,
   SymbolDetails,
   SymbolListItem,
+  TradeRequestOutcome,
   TradeResult,
   WatchedSymbol,
 } from './types';
@@ -57,6 +58,8 @@ function describe(status: number, body: GatewayErrorBody | null): string {
       const hint = body.retcode !== undefined ? (RETCODE_HINTS[body.retcode] ?? '') : '';
       return `${where} (${body.retcode}): ${body.comment}${hint ? `. ${hint}` : ''}`;
     }
+    case 'trade_unconfirmed':
+      return 'MT5 did not say whether the order was executed.';
     case 'invalid_order':
       return body.message ?? 'Invalid order.';
   }
@@ -166,8 +169,14 @@ export class GatewayClient {
     return this.request('POST', '/orders/check', order);
   }
 
-  placeOrder(order: OrderRequest): Promise<TradeResult> {
-    return this.request('POST', '/orders', order);
+  /** Send through `submitTrade`, which chooses `requestId`: repeating an id never places a second order. */
+  placeOrder(order: OrderRequest, requestId: string): Promise<TradeResult> {
+    return this.request('POST', '/orders', { ...order, request_id: requestId });
+  }
+
+  /** What became of an order or close whose answer was lost. */
+  tradeRequest(requestId: string, timeoutMs: number): Promise<TradeRequestOutcome> {
+    return this.request('GET', `/trade-requests/${encodeURIComponent(requestId)}`, undefined, timeoutMs);
   }
 
   /** Set a position's stop loss and take profit; 0 removes a level. */
@@ -176,8 +185,9 @@ export class GatewayClient {
   }
 
   /** Close a position in full, or in part when `volume` is given; `deviation` caps slippage in points. */
-  closePosition(ticket: number, volume?: number, deviation?: number): Promise<TradeResult> {
+  closePosition(ticket: number, requestId: string, volume?: number, deviation?: number): Promise<TradeResult> {
     return this.request('POST', `/positions/${ticket}/close`, {
+      request_id: requestId,
       ...(volume !== undefined ? { volume } : {}),
       ...(deviation !== undefined ? { deviation } : {}),
     });
@@ -275,6 +285,11 @@ export class GatewayClient {
   streamUrl(): string {
     return `${this.baseUrl.replace(/^http/, 'ws')}/stream`;
   }
+}
+
+/** The gateway's own error, for one reported inside another answer. */
+export function gatewayError(status: number, body: GatewayErrorBody): GatewayError {
+  return new GatewayError(status, body, describe(status, body));
 }
 
 export function errorMessage(err: unknown): string {
