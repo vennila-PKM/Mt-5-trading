@@ -123,6 +123,19 @@ def test_order_check_endpoint_returns_margin(client, mt5):
     assert mt5.sent == []
 
 
+def test_order_check_separates_the_order_from_the_account(client, mt5):
+    """MT5's margin covers every open position; the order's own share is given next to it."""
+    mt5.account = mt5.account._replace(margin=1000.0)
+    buy = client.post("/orders/check", headers=AUTH, json={"symbol": "EURUSD", "type": "buy", "volume": 0.1}).json()
+    assert (buy["margin"], buy["margin_added"], buy["margin_order"]) == (1085.0, 85.0, 108.46)
+    assert mt5.margin_calls[-1] == (mt5.ORDER_TYPE_BUY, "EURUSD", 0.1, 1.08462)
+    limit = {"symbol": "EURUSD", "type": "sell_stop_limit", "volume": 0.1, "price": 1.07, "stoplimit": 1.075}
+    client.post("/orders/check", headers=AUTH, json=limit)
+    assert mt5.margin_calls[-1] == (mt5.ORDER_TYPE_SELL, "EURUSD", 0.1, 1.075)  # it fills at the limit price
+    mt5.calc_margin = None
+    assert client.post("/orders/check", headers=AUTH, json=limit).json()["margin_order"] is None
+
+
 def test_position_close_partial_and_modify(client, mt5):
     mt5.position_list = [Position(42, mt5.POSITION_TYPE_BUY, "EURUSD", 0.5, 1.08, 0.0, 0.0, 3.1)]
     res = client.post("/positions/42/close", headers=AUTH, json={"volume": 0.2})

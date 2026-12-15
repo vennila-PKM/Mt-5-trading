@@ -88,6 +88,8 @@ class FakeMT5:
         self.valid_login = (12345, "secret", "Demo-Server")
         self.checked: list[dict[str, Any]] = []
         self.sent: list[dict[str, Any]] = []
+        self.margin_calls: list[tuple[int, str, float, float]] = []
+        self.calc_margin: float | None = 108.46
         self.history_calls: list[tuple[Any, Any]] = []
         self.initialized_with: dict[str, Any] | None = None
         # EURUSD publishes depth (two asks, two bids); other symbols do not.
@@ -215,6 +217,10 @@ class FakeMT5:
         self.checked.append(request)
         comment = "Done" if self.check_retcode == 0 else "No money"
         return CheckResult(self.check_retcode, 10_000.0, 10_000.0, 0.0, 1085.0, 8915.0, 921.6, comment, request)
+
+    def order_calc_margin(self, action: int, symbol: str, volume: float, price: float) -> float | None:
+        self.margin_calls.append((action, symbol, volume, price))
+        return self.calc_margin
 
     def order_send(self, *args: Any, **request: Any) -> SendResult | None:
         if args:

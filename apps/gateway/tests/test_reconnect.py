@@ -113,3 +113,32 @@ def test_the_background_loop_restores_the_link_without_any_request(mt5):
             time.sleep(0.02)
         assert not mt5.link_lost
         assert client.get("/account", headers=AUTH).status_code == 200
+
+
+@pytest.mark.parametrize(("method", "path", "body"), [
+    ("POST", "/positions/42/close", {}),
+    ("POST", "/positions/42/close", {"request_id": "close-0001"}),
+    ("PATCH", "/positions/42", {"sl": 1.07}),
+    ("DELETE", "/orders/99", None),
+    ("GET", "/symbols/EURUSD", None),
+    ("GET", "/symbols/EURUSD/tick", None),
+])
+def test_without_the_terminal_nothing_is_called_not_found(mt5, monkeypatch, method, path, body):
+    """A lost link looks like an empty answer; saying "position not found" would mean it is closed."""
+    for name in ("positions_get", "orders_get", "symbol_info", "symbol_info_tick"):
+        monkeypatch.setattr(mt5, name, lambda *a, **k: mt5.fail(-10004, "No IPC connection"))
+    settings = Settings(api_token=TOKEN, monitor_interval_s=0, push_enabled=False)
+    with TestClient(create_app(Terminal(mt5, clock=lambda: 1_700_000_000.0), settings)) as client:
+        res = client.request(method, path, headers=AUTH, **({} if body is None else {"json": body}))
+    assert res.status_code == 502
+    assert (res.json()["error"], res.json()["code"]) == ("terminal", -10004)
+    assert mt5.send_attempts == 0
+
+
+def test_without_the_trade_server_a_missing_position_is_not_gone(mt5):
+    settings = Settings(api_token=TOKEN, monitor_interval_s=0, push_enabled=False)
+    with TestClient(create_app(Terminal(mt5, clock=lambda: 1_700_000_000.0), settings)) as client:
+        assert client.post("/positions/42/close", headers=AUTH).status_code == 404  # connected: it really is gone
+        mt5.connected = False
+        res = client.post("/positions/42/close", headers=AUTH)
+    assert res.status_code == 502 and res.json()["code"] == 10031

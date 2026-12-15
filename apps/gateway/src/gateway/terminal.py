@@ -40,6 +40,10 @@ OFFSET_RECHECK_S = 60
 LINK_ERRORS = frozenset({-10001, -10002, -10003, -10004, -10005})
 RECONNECT_INTERVAL_S = 5.0
 
+# last_error() after a lookup that worked but found nothing: RES_S_OK and RES_E_NOT_FOUND.
+NOTHING_FOUND = frozenset({1, -4})
+NO_CONNECTION = 10031  # TRADE_RETCODE_CONNECTION
+
 # order_send failed before anything was sent (RES_E_INVALID_PARAMS); any other failure leaves it open.
 NOT_SENT_ERRORS = frozenset({-2})
 # TRADE_RETCODE_TIMEOUT and TRADE_RETCODE_CONNECTION: the server's answer did not arrive.
@@ -157,12 +161,27 @@ class Terminal:
             return result
 
     def _find(self, name: str, *args: Any, what: str, **kwargs: Any) -> Any:
-        """Like _call, but an empty or missing result means "not found"."""
+        """Like _call, but an empty or missing result means "not found", unless MT5 reports an error:
+        without its terminal the gateway cannot tell, and must not say a position is gone."""
         with self._lock:
             result = getattr(self.mt5, name)(*args, **kwargs)
+            if result is None and int(self.mt5.last_error()[0]) not in NOTHING_FOUND:
+                raise self._error()
         if not result:
             raise NotFound(what)
         return result
+
+    def _find_trade(self, name: str, ticket: int, what: str) -> Any:
+        """An open position or pending order. While the terminal is not connected to the trade server its
+        list may be empty, which does not mean the position or order is gone."""
+        try:
+            return self._find(name, ticket=ticket, what=f"{what} {ticket}")[0]
+        except NotFound:
+            with self._lock:
+                info = self.mt5.terminal_info()
+            if info is None or not info.connected:
+                raise TerminalError(NO_CONNECTION, "No connection to the trade server") from None
+            raise
 
     # -- connection -------------------------------------------------------------------------
 
@@ -393,6 +412,22 @@ class Terminal:
             raise TradeRejected(result.retcode, result.comment, request, stage="check")
         return plain(result)
 
+    def check_order(self, request: dict[str, Any]) -> dict[str, Any]:
+        """``check`` for a new order, plus what the order itself needs.
+
+        MT5's ``margin`` is that of the whole account after the order. ``margin_added`` is the part this
+        order adds (nothing for a pending order, or for one that hedges an open position), and
+        ``margin_order`` is what MT5 asks for the order on its own (None if it cannot say).
+        """
+        with self._lock:
+            before = self._call("account_info").margin
+            result = self.check(request)
+            buy = trading.is_buy(self.mt5, request["type"])
+            side = self.mt5.ORDER_TYPE_BUY if buy else self.mt5.ORDER_TYPE_SELL
+            price = request.get("stoplimit") or request["price"]
+            alone = self.mt5.order_calc_margin(side, request["symbol"], request["volume"], price)
+        return {**result, "margin_added": round(result["margin"] - before, 2), "margin_order": alone}
+
     def send(self, request: dict[str, Any]) -> dict[str, Any]:
         """Check, then send. Only a success return code from the trade server counts as done."""
         with self._lock:
@@ -415,10 +450,10 @@ class Terminal:
         return trading.build_order(self.mt5, symbol, tick, **order)
 
     def _position(self, ticket: int) -> Any:
-        return self._find("positions_get", ticket=ticket, what=f"position {ticket}")[0]
+        return self._find_trade("positions_get", ticket, "position")
 
     def _pending(self, ticket: int) -> Any:
-        return self._find("orders_get", ticket=ticket, what=f"order {ticket}")[0]
+        return self._find_trade("orders_get", ticket, "order")
 
     def close_request(self, ticket: int, volume: float | None = None, deviation: int | None = None) -> dict[str, Any]:
         position = self._position(ticket)

@@ -174,8 +174,12 @@ export interface OrderCheckResult {
   balance: number;
   equity: number;
   profit: number;
-  /** Margin the operation needs. */
+  /** Margin of the whole account after the order, with every open position. */
   margin: number;
+  /** The part of it this order adds: 0 for a pending order, or one that hedges an open position. Missing from older gateways. */
+  margin_added?: number;
+  /** What the order needs on its own; null when MT5 cannot say. Missing from older gateways. */
+  margin_order?: number | null;
   margin_free: number;
   margin_level: number;
   comment: string;
