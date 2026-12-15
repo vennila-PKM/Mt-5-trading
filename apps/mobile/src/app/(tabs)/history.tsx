@@ -17,7 +17,8 @@ import {
 
 import { DateField } from '@/components/DateField';
 import { ClosedPositionRow, DealRow, HistoryOrderRow, HistorySummaryCard, type DigitsMap } from '@/components/history';
-import { Button, Chip, EmptyState, ErrorText, Note, SectionHeader, Segmented } from '@/components/ui';
+import { Button, Chip, EmptyState, Note, SectionHeader, Segmented } from '@/components/ui';
+import { LoadError } from '@/components/LoadError';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
 import { usePalette } from '@/theme/colors';
@@ -166,11 +167,7 @@ export default function HistoryScreen() {
           ))}
         </ScrollView>
       ) : null}
-      {error ? (
-        <View style={styles.pad}>
-          <ErrorText message={error} />
-        </View>
-      ) : null}
+      <LoadError message={error} onRetry={load} />
     </View>
   );
 

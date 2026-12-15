@@ -15,6 +15,7 @@ import {
   type OrderType,
 } from '@mt5/trading-core';
 
+import { LoadError } from '@/components/LoadError';
 import { NumberStepper, PricesStoppedNote, TradeButton, TradingBlockedNote } from '@/components/trade';
 import { Button, Card, EmptyState, ErrorText, KeyValue, Note, SectionHeader } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
@@ -39,7 +40,7 @@ export default function PendingOrderScreen() {
   const { ticket } = useLocalSearchParams<{ ticket: string }>();
   const { trade, refreshTrade } = useGateway();
   const order = usePendingOrder(trade, Number(ticket));
-  const { symbol, error } = useSymbolDetails(order?.symbol);
+  const { symbol, error, retry } = useSymbolDetails(order?.symbol);
 
   useEffect(() => {
     if (order === undefined) refreshTrade().catch(() => undefined);
@@ -63,11 +64,7 @@ export default function PendingOrderScreen() {
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
       <Stack.Screen options={{ title: `Order #${ticket}` }} />
-      {error ? (
-        <View style={styles.pad}>
-          <ErrorText message={error} />
-        </View>
-      ) : null}
+      <LoadError message={error} onRetry={retry} />
       {order && symbol && type ? (
         <OrderDetails order={order} type={type} symbol={symbol} />
       ) : order && !type ? (

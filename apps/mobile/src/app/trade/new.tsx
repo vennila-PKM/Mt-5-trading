@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   formatPrice,
@@ -21,6 +21,7 @@ import {
 } from '@mt5/trading-core';
 
 import { accountModeLabel } from '@/components/AccountCard';
+import { LoadError } from '@/components/LoadError';
 import { PriceText } from '@/components/PriceText';
 import { NumberStepper, PricesStoppedNote, TradeButton, TradingBlockedNote } from '@/components/trade';
 import { Card, Chip, EmptyState, ErrorText, KeyValue, ListRow, Note, SectionHeader } from '@/components/ui';
@@ -63,15 +64,19 @@ export default function NewOrderScreen() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadList = useCallback(() => {
     client
       ?.watchedSymbols()
-      .then(setSymbols)
+      .then((list) => {
+        setSymbols(list);
+        setListError(null);
+      })
       .catch((err) => setListError(errorMessage(err)));
   }, [client]);
+  useEffect(loadList, [loadList]);
 
   const name = chosen ?? symbols?.[0]?.name;
-  const { symbol, error } = useSymbolDetails(name);
+  const { symbol, error, retry } = useSymbolDetails(name);
 
   if (symbols && symbols.length === 0 && !chosen) {
     return <EmptyState title="No symbols" message="Add a symbol to Market Watch first, from the Quotes tab." />;
@@ -79,11 +84,13 @@ export default function NewOrderScreen() {
 
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-      {listError || error ? (
-        <View style={styles.pad}>
-          <ErrorText message={listError ?? error} />
-        </View>
-      ) : null}
+      <LoadError
+        message={error ?? listError}
+        onRetry={() => {
+          if (error) retry();
+          if (listError) loadList();
+        }}
+      />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Choose symbol"

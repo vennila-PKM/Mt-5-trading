@@ -13,6 +13,7 @@ import {
   type FormField,
 } from '@mt5/trading-core';
 
+import { LoadError } from '@/components/LoadError';
 import { NumberStepper, PricesStoppedNote, profitColor, TradeButton, TradingBlockedNote } from '@/components/trade';
 import { Button, Card, EmptyState, ErrorText, KeyValue, Note, SectionHeader } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
@@ -30,7 +31,7 @@ export default function PositionScreen() {
   const { ticket } = useLocalSearchParams<{ ticket: string }>();
   const { trade, refreshTrade } = useGateway();
   const position = usePosition(trade, Number(ticket));
-  const { symbol, error } = useSymbolDetails(position?.symbol);
+  const { symbol, error, retry } = useSymbolDetails(position?.symbol);
 
   // Opened from a link before the stream delivered positions: load them now.
   useEffect(() => {
@@ -53,11 +54,7 @@ export default function PositionScreen() {
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
       <Stack.Screen options={{ title: `Position #${ticket}` }} />
-      {error ? (
-        <View style={styles.pad}>
-          <ErrorText message={error} />
-        </View>
-      ) : null}
+      <LoadError message={error} onRetry={retry} />
       {position && symbol ? <PositionDetails position={position} symbol={symbol} /> : <ActivityIndicator style={styles.loading} />}
     </ScrollView>
   );

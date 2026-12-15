@@ -217,7 +217,7 @@ def _fmt(value: float, digits: int) -> str:
 
 
 def _volume(value: float) -> str:
-    return f"{value:.2f}".rstrip("0").rstrip(".")
+    return f"{value:.8f}".rstrip("0").rstrip(".")  # lots can be as small as 0.001, or less for crypto
 
 
 class Monitor:

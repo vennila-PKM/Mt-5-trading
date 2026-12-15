@@ -19,10 +19,11 @@ import {
   type Viewport,
 } from '@mt5/trading-core';
 
+import { LoadError } from '@/components/LoadError';
 import { PriceChart, type ChartLevel, type ChartType } from '@/components/PriceChart';
 import { QuickTradePanel } from '@/components/QuickTrade';
 import { PricesStoppedNote } from '@/components/trade';
-import { Button, Chip, EmptyState, ErrorText, ListRow } from '@/components/ui';
+import { Button, Chip, EmptyState, ListRow } from '@/components/ui';
 import { errorMessage, GatewayError } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
 import { useSymbolDetails } from '@/gateway/hooks';
@@ -74,17 +75,16 @@ export default function ChartScreen() {
       .catch(() => setPrefs({}));
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      client
-        ?.watchedSymbols()
-        .then((list) => {
-          setWatched(list);
-          setError(null);
-        })
-        .catch((err) => setError(errorMessage(err)));
-    }, [client]),
-  );
+  const loadWatched = useCallback(() => {
+    client
+      ?.watchedSymbols()
+      .then((list) => {
+        setWatched(list);
+        setError(null);
+      })
+      .catch((err) => setError(errorMessage(err)));
+  }, [client]);
+  useFocusEffect(loadWatched);
 
   // The symbol comes from the route (Quotes → Chart, or the picker), else the last one shown.
   const symbol = params.symbol ?? prefs?.symbol ?? watched?.[0]?.name;
@@ -158,7 +158,7 @@ export default function ChartScreen() {
           </View>
         ))}
       </ScrollView>
-      <ErrorText message={error} />
+      <LoadError message={pickerOpen || !symbol ? error : null} onRetry={loadWatched} />
       {pickerOpen ? (
         <ScrollView style={styles.flex}>
           {watched?.map((s) => (
@@ -189,7 +189,7 @@ export default function ChartScreen() {
 function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: TimeframeId; type: ChartType }) {
   const c = usePalette();
   const { client, quotes, trade, addStreamSymbol } = useGateway();
-  const { symbol: details } = useSymbolDetails(symbol);
+  const { symbol: details, error: detailsError, retry: retryDetails } = useSymbolDetails(symbol);
   const quote = useQuote(quotes, symbol);
   const positions = usePositions(trade);
   const orders = usePendingOrders(trade);
@@ -197,6 +197,7 @@ function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: T
   const [bars, setBars] = useState<ChartBar[] | null>(null);
   const [viewport, setViewport] = useState<Viewport>({ spacing: 8, offset: 0 });
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const barsRef = useRef<ChartBar[]>([]);
   const busy = useRef({ older: false, newest: false, exhausted: false, lastRefresh: 0 });
 
@@ -233,7 +234,7 @@ function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: T
       active = false;
       clearTimeout(timer);
     };
-  }, [client, symbol, timeframe, show]);
+  }, [client, symbol, timeframe, show, attempt]);
 
   // Each tick moves the newest bar; a tick past it fetches the bars the server has opened since.
   useEffect(
@@ -326,7 +327,16 @@ function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: T
           </Text>
         ) : null}
       </View>
-      <ErrorText message={error} />
+      <LoadError
+        message={error ?? detailsError}
+        onRetry={() => {
+          if (detailsError) retryDetails();
+          if (error) {
+            setError(null);
+            setAttempt((n) => n + 1);
+          }
+        }}
+      />
       <PricesStoppedNote />
       {bars && digits !== undefined ? (
         bars.length > 0 ? (
@@ -346,7 +356,7 @@ function SymbolChart({ symbol, timeframe, type }: { symbol: string; timeframe: T
         ) : (
           <EmptyState title="No bars" message="The trade server has no price history for this symbol and timeframe." />
         )
-      ) : error ? null : (
+      ) : error || detailsError ? null : (
         <ActivityIndicator style={styles.loading} />
       )}
       {trading.oneTap && details ? <QuickTradePanel symbol={details} bid={quote?.bid} ask={quote?.ask} /> : null}

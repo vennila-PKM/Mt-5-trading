@@ -54,6 +54,9 @@ SYMBOL_LIST_FIELDS = ("name", "description", "path", "digits", "visible", "selec
 QUOTE_FIELDS = ("point", "bid", "ask", "bidhigh", "bidlow", "price_change", "spread", "time", "trade_mode")
 
 
+DAY_FIELDS = ("bidhigh", "bidlow", "price_change")
+
+
 def search_symbols(symbols: Any, query: str) -> list[Any]:
     q = query.strip().lower()
     if not q:
@@ -355,6 +358,15 @@ class Terminal:
                 tick = self.mt5.symbol_info_tick(name)
                 if tick is not None:
                     out[name] = plain(tick)
+        return out
+
+    def add_day_figures(self, ticks: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        """The same ticks with today's high, low and change, which MT5 keeps with the symbol, not the tick."""
+        out = {}
+        with self._lock:
+            for name, tick in ticks.items():
+                info = self.mt5.symbol_info(name)
+                out[name] = tick if info is None else {**tick, **{f: plain(getattr(info, f)) for f in DAY_FIELDS}}
         return out
 
     def rates(self, name: str, timeframe: str, count: int, start: int = 0) -> list[dict[str, Any]]:

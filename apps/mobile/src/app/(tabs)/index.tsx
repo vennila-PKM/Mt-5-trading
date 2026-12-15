@@ -3,8 +3,9 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
+import { LoadError } from '@/components/LoadError';
 import { QuoteRow } from '@/components/QuoteRow';
-import { Button, EmptyState, ErrorText } from '@/components/ui';
+import { Button, EmptyState } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
 import type { WatchedSymbol } from '@/gateway/types';
@@ -99,14 +100,14 @@ export default function QuotesScreen() {
           <Ionicons name="add" size={26} color={c.accent} />
         </Pressable>
       </View>
-      <ErrorText message={error} />
+      <LoadError message={error} onRetry={load} />
       <FlatList
         data={symbols}
         keyExtractor={(s) => s.name}
         renderItem={({ item }) => <QuoteRow symbol={item} onPress={openMenu} onLongPress={confirmRemove} />}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
         ListEmptyComponent={
-          loading ? undefined : (
+          loading || error ? undefined : (
             <EmptyState title="No symbols" message="Market Watch is empty. Add symbols with the + button." />
           )
         }

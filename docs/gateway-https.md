@@ -91,8 +91,8 @@ development builds.
 - **Access token:** use a random token of at least 32 characters (see `.env.example`). Change it in
   `.env` and in the app if it may have leaked. The gateway does not limit login attempts. A token
   of that length cannot be guessed, but a short or reused one could be.
-- **What an exposed gateway exposes:** `/health` and the API description at `/docs` answer without
-  the token. Neither returns account data.
+- **What an exposed gateway exposes:** `/health` answers without the token, and so does the API
+  description at `/docs` when `GATEWAY_DOCS=1`. Neither returns account data.
 - **Where it runs:** the machine must run the MT5 terminal, so it is Windows. On this PC, the
   gateway works only while the PC is on and logged in. A Windows VPS runs continuously. Serving
   several accounts at once needs one terminal per account; see

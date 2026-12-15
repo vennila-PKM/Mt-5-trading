@@ -2,7 +2,8 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
-import { EmptyState, ErrorText, ListRow } from '@/components/ui';
+import { LoadError } from '@/components/LoadError';
+import { EmptyState, ListRow } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
 import type { SymbolListItem } from '@/gateway/types';
@@ -17,6 +18,7 @@ export default function AddSymbolScreen() {
   const [results, setResults] = useState<SymbolListItem[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   // Search on the gateway (brokers can list tens of thousands of symbols), after a short pause in typing.
   useEffect(() => {
@@ -37,7 +39,7 @@ export default function AddSymbolScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [client, query]);
+  }, [client, query, attempt]);
 
   async function toggle(s: SymbolListItem) {
     if (!client) return;
@@ -70,7 +72,7 @@ export default function AddSymbolScreen() {
           style={[styles.search, { color: c.text }]}
         />
       </View>
-      <ErrorText message={error} />
+      <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />
       {results === null && !error ? <ActivityIndicator style={styles.loading} /> : null}
       <FlatList
         data={results ?? []}

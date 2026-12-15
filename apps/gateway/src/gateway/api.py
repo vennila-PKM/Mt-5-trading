@@ -132,6 +132,9 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
     if settings.push_enabled:
         monitor.listen(push.enqueue)
 
+    # The API description answers without a token, so it is served only when asked for.
+    docs = {} if settings.docs_enabled else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+
     async def run_monitor() -> None:
         while True:
             try:
@@ -160,7 +163,7 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
             if manage_terminal:
                 terminal.stop()
 
-    app = FastAPI(title="MT5 gateway", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="MT5 gateway", version="0.1.0", lifespan=lifespan, **docs)
     app.state.monitor = monitor
     app.state.requests = requests
     app.state.push = push
@@ -405,7 +408,8 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
     async def stream(ws: WebSocket) -> None:
         """Protocol (JSON messages):
         client → {"type":"auth","token":...} first, then {"type":"subscribe"|"unsubscribe","symbols":[...]}
-        server → {"type":"ticks","data":{symbol: tick}} for symbols whose tick changed,
+        server → {"type":"ticks","data":{symbol: tick}} for symbols whose tick changed, with the day's
+                 bidhigh, bidlow and price_change,
                  {"type":"account","data":...}, {"type":"positions","data":[...]} and
                  {"type":"orders","data":[...]} (pending orders) about once a second, and
                  {"type":"notification","data":...} as alerts trigger and trade events happen.
@@ -449,7 +453,8 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
                     changed = {s: t for s, t in ticks.items() if t.get("time_msc") != last_seen.get(s)}
                     if changed:
                         last_seen.update({s: t.get("time_msc") for s, t in changed.items()})
-                        await ws.send_json({"type": "ticks", "data": changed})
+                        data = await asyncio.to_thread(terminal.add_day_figures, changed)
+                        await ws.send_json({"type": "ticks", "data": data})
                 if n % account_every == 0:
                     try:
                         account_data = await asyncio.to_thread(terminal.account)

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { alertDistancePoints, describeAlert } from '@mt5/trading-core';
 
-import { Button, EmptyState, ErrorText } from '@/components/ui';
+import { Button, EmptyState } from '@/components/ui';
+import { LoadError } from '@/components/LoadError';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
 import { useQuote } from '@/gateway/ticks';
@@ -66,7 +67,7 @@ export default function AlertsScreen() {
           ),
         }}
       />
-      <ErrorText message={error} />
+      <LoadError message={error} onRetry={load} />
       {alerts === null && !error ? <ActivityIndicator style={styles.loading} /> : null}
       {alerts !== null ? (
         <FlatList

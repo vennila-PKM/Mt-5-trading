@@ -38,8 +38,8 @@ export function useSubmitTrade(): (what: object, send: (requestId: string) => Pr
   );
 }
 
-/** Full properties of one symbol, loaded once per symbol and gateway. */
-export function useSymbolDetails(name: string | undefined): { symbol: SymbolDetails | null; error: string | null } {
+/** Full properties of one symbol, loaded once per symbol and gateway; `retry` loads it again after an error. */
+export function useSymbolDetails(name: string | undefined): { symbol: SymbolDetails | null; error: string | null; retry: () => void } {
   const { client } = useGateway();
   const [state, setState] = useState<{ key: string; symbol: SymbolDetails | null; error: string | null }>({
     key: '',
@@ -47,6 +47,11 @@ export function useSymbolDetails(name: string | undefined): { symbol: SymbolDeta
     error: null,
   });
   const key = name ?? '';
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => {
+    setState({ key: '', symbol: null, error: null });
+    setAttempt((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     if (!client || !name) return;
@@ -58,10 +63,10 @@ export function useSymbolDetails(name: string | undefined): { symbol: SymbolDeta
     return () => {
       active = false;
     };
-  }, [client, name]);
+  }, [client, name, attempt]);
 
   // Never return the previous symbol's details while the next one loads.
-  return state.key === key ? { symbol: state.symbol, error: state.error } : { symbol: null, error: null };
+  return state.key === key ? { symbol: state.symbol, error: state.error, retry } : { symbol: null, error: null, retry };
 }
 
 export interface TradingPermission {

@@ -25,7 +25,8 @@ function QuoteRowInner({ symbol, onPress, onLongPress }: Props) {
   const ask = live?.ask ?? symbol.ask;
   const time = live?.time ?? symbol.time;
   const spread = spreadPoints(bid, ask, symbol.point);
-  const changeColor = symbol.price_change > 0 ? c.up : symbol.price_change < 0 ? c.down : c.textMuted;
+  const change = live?.change ?? symbol.price_change;
+  const changeColor = change > 0 ? c.up : change < 0 ? c.down : c.textMuted;
   const restriction = symbol.trade_mode === TRADE_MODE_FULL ? null : (TRADE_MODE_LABELS[symbol.trade_mode] ?? 'Restricted');
 
   return (
@@ -38,7 +39,7 @@ function QuoteRowInner({ symbol, onPress, onLongPress }: Props) {
         <Text style={[styles.name, { color: c.text }]} numberOfLines={1}>
           {symbol.name}
         </Text>
-        <Text style={[styles.small, { color: changeColor }]}>{formatChange(symbol.price_change)}</Text>
+        <Text style={[styles.small, { color: changeColor }]}>{formatChange(change)}</Text>
         <Text style={[styles.small, { color: c.textMuted }]}>
           {formatServerTime(time)} · {spread}
         </Text>
@@ -46,11 +47,11 @@ function QuoteRowInner({ symbol, onPress, onLongPress }: Props) {
       </View>
       <View style={styles.side}>
         <PriceText price={bid} digits={symbol.digits} direction={live?.bidDir ?? 'none'} />
-        <Text style={[styles.small, { color: c.textMuted }]}>L {formatPrice(symbol.bidlow, symbol.digits)}</Text>
+        <Text style={[styles.small, { color: c.textMuted }]}>L {formatPrice(live?.low ?? symbol.bidlow, symbol.digits)}</Text>
       </View>
       <View style={styles.side}>
         <PriceText price={ask} digits={symbol.digits} direction={live?.askDir ?? 'none'} />
-        <Text style={[styles.small, { color: c.textMuted }]}>H {formatPrice(symbol.bidhigh, symbol.digits)}</Text>
+        <Text style={[styles.small, { color: c.textMuted }]}>H {formatPrice(live?.high ?? symbol.bidhigh, symbol.digits)}</Text>
       </View>
     </Pressable>
   );
