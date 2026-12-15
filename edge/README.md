@@ -22,20 +22,19 @@ with the usual access token.
 
 ## Running the tunnel
 
-The tunnel works only while `cloudflared` runs on the gateway PC. To start it by hand:
+The tunnel works only while `cloudflared` runs on the gateway PC. So does the gateway, with the MT5
+terminal it starts. `scripts/windows/install-autostart.ps1` starts both at every Windows logon and
+restarts them if they stop. See [scripts/windows/README.md](../scripts/windows/README.md).
 
-```powershell
-& "C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --no-autoupdate run --token-file "$env:USERPROFILE\.cloudflared\trader-tunnel-token.txt"
-```
+**Changing the tunnel token** (for example after it leaked):
+1. In the dashboard, go to **Networking → Tunnels → trader-gateway**. On the **Overview** tab,
+   in the **Tunnel token** card, select **Rotate token**. Tick **Also disconnect existing
+   replicas** if the old token leaked.
+2. Save the new token over the old one in `%USERPROFILE%\.cloudflared\trader-tunnel-token.txt`.
+3. Restart the tunnel: run `install-autostart.ps1` again, or end `cloudflared.exe`. The launcher
+   starts it again with the new token.
 
-To start it with Windows instead, open PowerShell **as administrator** and run:
-
-```powershell
-& "C:\Program Files (x86)\cloudflared\cloudflared.exe" service install (Get-Content "$env:USERPROFILE\.cloudflared\trader-tunnel-token.txt")
-```
-
-The gateway itself must be running too (`apps/gateway`, `python -m gateway`), and so must the MT5
-terminal.
+The old token stops working for new connections as soon as it is rotated.
 
 ## Deploying the Worker
 
@@ -56,7 +55,7 @@ Tests: `npm test`. They need no dependencies; CI runs them.
   readable on Cloudflare's servers before it enters the tunnel.
 - **Exposure:** anyone who knows the address can reach the gateway's open endpoints (`/health`,
   `/docs`). Everything else needs the access token.
-- **Offline PC:** when the gateway PC sleeps, loses its network or is switched off, the app shows
+- **Offline PC:** when the gateway PC sleeps (Windows' power settings decide when), loses its network or is switched off, the app shows
   the gateway as unreachable. The live stream reconnects by itself when the PC is back.
 - **Changing the address:** the address comes from the Worker name (`trader-gateway`) and the
   account's workers.dev subdomain (`mt5-edge`). The subdomain can be renamed in the dashboard
