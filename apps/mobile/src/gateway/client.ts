@@ -64,6 +64,8 @@ function describe(status: number, body: GatewayErrorBody | null): string {
       const hint = body.retcode !== undefined ? (RETCODE_HINTS[body.retcode] ?? '') : '';
       return `${where} (${body.retcode}): ${body.comment}${hint ? `. ${hint}` : ''}`;
     }
+    case 'gateway_unreachable':
+      return 'The gateway PC cannot be reached. It may be off, asleep or without internet.';
     case 'trade_unconfirmed':
       return 'MT5 did not say whether the order was executed.';
     case 'invalid_order':

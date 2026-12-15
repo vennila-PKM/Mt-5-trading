@@ -10,6 +10,10 @@ export interface Quote {
   time: number;
   bidDir: Direction;
   askDir: Direction;
+  /** Highest and lowest bid today, and the change since the previous close in percent. */
+  high?: number;
+  low?: number;
+  change?: number;
 }
 
 /**
@@ -34,12 +38,16 @@ export class QuoteStore {
     return () => set.delete(listener);
   }
 
-  /** Initial values from the symbol list; does not overwrite newer ticks. */
+  /** Initial values from the symbol list; does not overwrite the prices of newer ticks. */
   seed(symbols: WatchedSymbol[]): void {
     for (const s of symbols) {
       const current = this.quotes.get(s.name);
-      if (current && current.time >= s.time) continue;
-      this.quotes.set(s.name, { bid: s.bid, ask: s.ask, time: s.time, bidDir: current?.bidDir ?? 'none', askDir: current?.askDir ?? 'none' });
+      const day = { high: s.bidhigh, low: s.bidlow, change: s.price_change };
+      const next: Quote =
+        current && current.time >= s.time
+          ? { ...current, ...day }
+          : { bid: s.bid, ask: s.ask, time: s.time, bidDir: current?.bidDir ?? 'none', askDir: current?.askDir ?? 'none', ...day };
+      this.quotes.set(s.name, next);
       this.notify(s.name);
     }
   }
@@ -55,6 +63,9 @@ export class QuoteStore {
         time: tick.time,
         bidDir: bidMove === 'none' ? (prev?.bidDir ?? 'none') : bidMove,
         askDir: askMove === 'none' ? (prev?.askDir ?? 'none') : askMove,
+        high: tick.bidhigh ?? prev?.high,
+        low: tick.bidlow ?? prev?.low,
+        change: tick.price_change ?? prev?.change,
       });
       this.notify(symbol);
     }

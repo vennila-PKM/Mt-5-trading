@@ -85,6 +85,10 @@ export interface Tick {
   bid: number;
   ask: number;
   last: number;
+  /** Today's range and change, on ticks from the stream. Missing from older gateways. */
+  bidhigh?: number;
+  bidlow?: number;
+  price_change?: number;
 }
 
 export interface SymbolDetails extends WatchedSymbol {

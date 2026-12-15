@@ -4,6 +4,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, View, type ScrollViewI
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { buildDepth, formatBookVolume, formatPrice, spreadPoints, type BookLevel, type DepthRow } from '@mt5/trading-core';
 
+import { LoadError } from '@/components/LoadError';
 import { PriceText } from '@/components/PriceText';
 import { TradeButton } from '@/components/trade';
 import { EmptyState, ErrorText } from '@/components/ui';
@@ -66,7 +67,7 @@ export default function DepthScreen() {
   const { name } = useLocalSearchParams<{ name: string }>();
   const c = usePalette();
   const { quotes, addStreamSymbol } = useGateway();
-  const { symbol, error: symbolError } = useSymbolDetails(name);
+  const { symbol, error: symbolError, retry } = useSymbolDetails(name);
   const live = useQuote(quotes, name);
   const { book, error } = useMarketBook(name);
   const insets = useSafeAreaInsets();
@@ -104,7 +105,8 @@ export default function DepthScreen() {
           </View>
         </View>
       ) : null}
-      <ErrorText message={symbolError ?? error} />
+      <LoadError message={symbolError} onRetry={retry} />
+      <ErrorText message={symbolError ? null : error} />
       <View style={styles.flex}>
         {book.status === 'loading' ? <ActivityIndicator style={styles.loading} /> : null}
 

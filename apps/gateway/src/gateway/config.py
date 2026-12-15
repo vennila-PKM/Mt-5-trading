@@ -38,6 +38,8 @@ class Settings:
     """Where alerts and notifications are kept; None keeps them in memory only."""
     monitor_interval_s: float = 1.0
     """How often alerts and trade activity are checked; 0 turns the background check off."""
+    docs_enabled: bool = False
+    """Serve the interactive API description at /docs. It needs no token."""
     push_enabled: bool = True
     """Forward notifications to phones registered for remote push (through Expo's push service)."""
     push_content: str = "full"
@@ -71,6 +73,7 @@ class Settings:
             port=int(env.get("GATEWAY_PORT") or 8000),
             deviation_points=int(env.get("GATEWAY_DEVIATION_POINTS") or 20),
             data_dir=Path(env.get("GATEWAY_DATA_DIR") or Path(__file__).resolve().parents[2] / "data"),
+            docs_enabled=(env.get("GATEWAY_DOCS") or "").strip().lower() in _TRUE,
             push_enabled=(env.get("GATEWAY_PUSH") or "on").strip().lower() not in ("off", "0", "false", "no"),
             push_content=_push_content(env.get("GATEWAY_PUSH_CONTENT")),
             expo_access_token=env.get("EXPO_ACCESS_TOKEN") or None,

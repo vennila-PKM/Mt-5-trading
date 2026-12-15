@@ -1,14 +1,15 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { formatPrice, spreadPoints } from '@mt5/trading-core';
+import { formatChange, formatPrice, spreadPoints } from '@mt5/trading-core';
 
+import { LoadError } from '@/components/LoadError';
 import { PriceText } from '@/components/PriceText';
-import { Button, Card, ErrorText, KeyValue, SectionHeader } from '@/components/ui';
-import { errorMessage } from '@/gateway/client';
+import { Button, Card, KeyValue, SectionHeader } from '@/components/ui';
 import { useGateway } from '@/gateway/GatewayProvider';
+import { useSymbolDetails } from '@/gateway/hooks';
 import { useQuote } from '@/gateway/ticks';
-import { TRADE_MODE_FULL, TRADE_MODE_LABELS, type SymbolDetails } from '@/gateway/types';
+import { TRADE_MODE_FULL, TRADE_MODE_LABELS } from '@/gateway/types';
 import { formatServerTime } from '@/lib/format';
 import { usePalette } from '@/theme/colors';
 
@@ -24,17 +25,9 @@ const CALC_MODE_LABELS: Record<string, string> = {
 export default function SymbolDetailsScreen() {
   const { name } = useLocalSearchParams<{ name: string }>();
   const c = usePalette();
-  const { client, quotes, setStreamSymbols } = useGateway();
+  const { quotes, account, setStreamSymbols } = useGateway();
   const live = useQuote(quotes, name);
-  const [symbol, setSymbol] = useState<SymbolDetails | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    client
-      ?.symbol(name)
-      .then(setSymbol)
-      .catch((err) => setError(errorMessage(err)));
-  }, [client, name]);
+  const { symbol, error, retry } = useSymbolDetails(name);
 
   // Make sure this symbol streams even if it is not in Market Watch.
   useEffect(() => {
@@ -48,7 +41,7 @@ export default function SymbolDetailsScreen() {
   return (
     <ScrollView>
       <Stack.Screen options={{ title: name }} />
-      <ErrorText message={error} />
+      <LoadError message={error} onRetry={retry} />
       {!symbol && !error ? <ActivityIndicator style={styles.loading} /> : null}
       {symbol && bid !== undefined && ask !== undefined ? (
         <>
@@ -76,9 +69,9 @@ export default function SymbolDetailsScreen() {
 
           <SectionHeader title="Today" />
           <Card>
-            <KeyValue label="Low (bid)" value={formatPrice(symbol.bidlow, symbol.digits)} />
-            <KeyValue label="High (bid)" value={formatPrice(symbol.bidhigh, symbol.digits)} />
-            <KeyValue label="Change" value={`${symbol.price_change.toFixed(2)}%`} />
+            <KeyValue label="Low (bid)" value={formatPrice(live?.low ?? symbol.bidlow, symbol.digits)} />
+            <KeyValue label="High (bid)" value={formatPrice(live?.high ?? symbol.bidhigh, symbol.digits)} />
+            <KeyValue label="Change" value={formatChange(live?.change ?? symbol.price_change)} />
             <KeyValue
               label="Trading"
               value={symbol.trade_mode === TRADE_MODE_FULL ? 'Full access' : (TRADE_MODE_LABELS[symbol.trade_mode] ?? 'Restricted')}
@@ -91,7 +84,7 @@ export default function SymbolDetailsScreen() {
             <KeyValue label="Contract size" value={String(symbol.trade_contract_size)} />
             <KeyValue label="Calculation" value={symbol.spec.calcMode ? (CALC_MODE_LABELS[symbol.spec.calcMode] ?? symbol.spec.calcMode) : 'Exchange / other'} />
             <KeyValue label="Tick size" value={String(symbol.trade_tick_size)} />
-            <KeyValue label="Tick value" value={`${symbol.trade_tick_value} ${symbol.currency_profit}`} />
+            <KeyValue label="Tick value" value={`${Number(symbol.trade_tick_value.toPrecision(6))} ${account?.currency ?? ''}`} />
             <KeyValue label="Stops level" value={`${symbol.trade_stops_level} points`} />
             <KeyValue label="Freeze level" value={`${symbol.trade_freeze_level} points`} />
             <KeyValue label="Minimum volume" value={String(symbol.volume_min)} />

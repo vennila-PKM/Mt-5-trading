@@ -35,6 +35,13 @@ def test_health_is_open_but_everything_else_needs_the_token(client):
     assert client.get("/account", headers=AUTH).status_code == 200
 
 
+def test_the_api_description_is_off_unless_asked_for(mt5):
+    for enabled, status in ((False, 404), (True, 200)):
+        settings = Settings(api_token=TOKEN, monitor_interval_s=0, push_enabled=False, docs_enabled=enabled)
+        with TestClient(create_app(Terminal(mt5), settings)) as c:
+            assert [c.get(path).status_code for path in ("/docs", "/redoc", "/openapi.json")] == [status] * 3
+
+
 def test_login_success_and_failure(client):
     ok = client.post("/session/login", headers=AUTH, json={"login": 12345, "password": "secret", "server": "Demo-Server"})
     assert ok.status_code == 200
@@ -196,7 +203,9 @@ def test_stream_sends_ticks_account_positions_and_orders(client):
             msg = ws.receive_json()
             seen.add(msg["type"])
             if msg["type"] == "ticks":
-                assert msg["data"]["EURUSD"]["ask"] == 1.08462
+                tick = msg["data"]["EURUSD"]
+                assert tick["ask"] == 1.08462
+                assert (tick["bidhigh"], tick["bidlow"], tick["price_change"]) == (1.0890, 1.0811, 0.27)
             if {"ticks", "account", "positions", "orders"} <= seen:
                 break
         assert {"ticks", "account", "positions", "orders"} <= seen

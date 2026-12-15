@@ -23,3 +23,9 @@ def test_dotenv_parsing(tmp_path):
     env.write_text('# comment\nA=1\n\nB = "two"\nnot a pair\n', encoding="utf-8")
     assert load_dotenv(env) == {"A": "1", "B": "two"}
     assert load_dotenv(tmp_path / "missing") == {}
+
+
+@pytest.mark.parametrize(("value", "enabled"), [(None, False), ("", False), ("0", False), ("1", True), ("on", True)])
+def test_docs_are_opt_in(value, enabled):
+    env = {"GATEWAY_API_TOKEN": "t" * 40, **({} if value is None else {"GATEWAY_DOCS": value})}
+    assert Settings.from_env(env).docs_enabled is enabled
