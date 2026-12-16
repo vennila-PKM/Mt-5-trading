@@ -54,8 +54,7 @@ export function NumberStepper({ label, value, onChangeText, onStep, placeholder,
           onChangeText={onChangeText}
           placeholder={placeholder}
           placeholderTextColor={c.textMuted}
-          boxStyle={[styles.stepInput, { borderColor: invalid ? c.down : c.border, backgroundColor: c.surface }]}
-          style={[styles.stepInputText, { color: c.text }]}
+          style={[styles.stepInput, { color: c.text, borderColor: invalid ? c.down : c.border, backgroundColor: c.surface }]}
         />
         <Pressable
           accessibilityLabel={`Increase ${label}`}
@@ -121,8 +120,7 @@ export function VolumeStrip({ value, onChangeText, step, onStep, hint, issues }:
           accessibilityLabel="Volume in lots"
           value={value}
           onChangeText={onChangeText}
-          boxStyle={styles.volumeInput}
-          style={[styles.volumeInputText, { color: c.text }]}
+          style={[styles.volumeInput, { color: c.text }]}
         />
         {[1, 10].map(button)}
       </View>
@@ -330,14 +328,12 @@ const styles = StyleSheet.create({
   stepperHint: { fontSize: 12 },
   stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   stepButton: { width: 44, height: 44, borderRadius: 8, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  stepInput: { flex: 1, height: 44, borderWidth: 1, borderRadius: 8, overflow: 'hidden' },
-  stepInputText: { fontSize: 17 },
+  stepInput: { flex: 1, height: 44, borderWidth: 1, borderRadius: 8, fontSize: 17 },
   clearSpace: { width: 22 },
   volumeStrip: { flexDirection: 'row', alignItems: 'stretch', borderWidth: 1, borderRadius: 8, overflow: 'hidden', minHeight: 48 },
   volumeStep: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   volumeStepText: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  volumeInput: { flex: 1.3 },
-  volumeInputText: { fontSize: 19, fontWeight: '700' },
+  volumeInput: { flex: 1.3, fontSize: 19, fontWeight: '700' },
   center: { textAlign: 'center' },
   issue: { fontSize: 13 },
   tradeButton: { flex: 1, minHeight: 54, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingVertical: 6 },

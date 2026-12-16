@@ -1,45 +1,24 @@
-import { useRef, useState, type ComponentRef } from 'react';
-import { Pressable, StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
-
-interface Props extends TextInputProps {
-  /** The box around the field: its size, border and background. */
-  boxStyle?: StyleProp<ViewStyle>;
-}
+import { Platform, StyleSheet, TextInput, type TextInputProps } from 'react-native';
 
 /**
- * A centred numeric field that lets the list around it scroll. Android takes a centred one-line field
- * for something that scrolls sideways and keeps every swipe that starts on it, so the field only gets
- * touches while it is being edited; until then a tap on the box starts editing.
+ * A centred numeric field that lets the list around it scroll. Android lays a centred one-line field
+ * out far wider than it is, takes it for something that scrolls sideways, and keeps every swipe that
+ * starts on it. A multi-line field has its real width; the number keyboard cannot enter a line break.
  */
-export function NumberInput({ boxStyle, style, onFocus, onBlur, ...props }: Props) {
-  const input = useRef<ComponentRef<typeof TextInput>>(null);
-  const [editing, setEditing] = useState(false);
+export function NumberInput({ style, ...props }: TextInputProps) {
   return (
-    <Pressable accessible={false} onPress={() => input.current?.focus()} style={boxStyle}>
-      {/* Not collapsable: otherwise this view comes and goes with pointerEvents, the field is attached
-          anew when editing starts, and Android gives the focus to the first field of the screen. */}
-      <View collapsable={false} pointerEvents={editing ? 'auto' : 'none'} style={styles.fill}>
-        <TextInput
-          ref={input}
-          keyboardType="decimal-pad"
-          selectTextOnFocus
-          {...props}
-          onFocus={(e) => {
-            setEditing(true);
-            onFocus?.(e);
-          }}
-          onBlur={(e) => {
-            setEditing(false);
-            onBlur?.(e);
-          }}
-          style={[styles.input, style]}
-        />
-      </View>
-    </Pressable>
+    <TextInput
+      keyboardType="decimal-pad"
+      selectTextOnFocus
+      multiline={Platform.OS === 'android'}
+      numberOfLines={1}
+      submitBehavior="blurAndSubmit"
+      {...props}
+      style={[styles.input, style]}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flexGrow: 1 },
-  input: { flexGrow: 1, textAlign: 'center', fontVariant: ['tabular-nums'], paddingVertical: 4 },
+  input: { textAlign: 'center', textAlignVertical: 'center', fontVariant: ['tabular-nums'], paddingVertical: 0 },
 });
