@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   APPLIED_PRICE_LABELS,
   checkParam,
@@ -17,6 +17,7 @@ import {
   type IndicatorInstance,
 } from '@mt5/trading-core';
 
+import { NumberInput } from '@/components/NumberInput';
 import { Sheet } from '@/components/Sheet';
 import { Button, Chip, ListRow, SectionHeader } from '@/components/ui';
 import { newUid } from '@/lib/uid';
@@ -161,12 +162,11 @@ function IndicatorForm({ item, isNew, onSave }: { item: IndicatorInstance; isNew
           <Text style={[styles.sub, { color: c.textMuted }]}>{p.label}</Text>
           {p.kind === 'number' ? (
             <>
-              <TextInput
+              <NumberInput
                 accessibilityLabel={p.label}
                 value={texts[p.key]}
                 onChangeText={(text) => setTexts((t) => ({ ...t, [p.key]: text }))}
                 keyboardType={p.min < 0 ? 'numbers-and-punctuation' : 'decimal-pad'}
-                selectTextOnFocus
                 style={[styles.input, { color: c.text, backgroundColor: c.surface, borderColor: value === null ? c.down : c.border }]}
               />
               {value === null ? (
@@ -238,7 +238,7 @@ const styles = StyleSheet.create({
   pad: { padding: 16 },
   form: { padding: 16, gap: 16 },
   field: { gap: 6 },
-  input: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 9, fontSize: 16, fontVariant: ['tabular-nums'] },
+  input: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 9, fontSize: 16, textAlign: 'left' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   swatch: { width: 32, height: 32, borderRadius: 16, borderWidth: 3 },
 });

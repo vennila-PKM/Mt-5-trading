@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   formatPrice,
   formatVolume,
@@ -12,6 +12,7 @@ import {
   validateVolume,
 } from '@mt5/trading-core';
 
+import { NumberInput } from '@/components/NumberInput';
 import { TradeButton } from '@/components/trade';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
@@ -93,12 +94,10 @@ export function QuickTradePanel({ symbol, bid, ask }: { symbol: SymbolDetails; b
           <Pressable accessibilityRole="button" accessibilityLabel="Less volume" hitSlop={6} onPress={() => step(-1)}>
             <Ionicons name="remove" size={20} color={c.text} />
           </Pressable>
-          <TextInput
+          <NumberInput
             accessibilityLabel="Volume in lots"
             value={volumeText}
             onChangeText={setVolumeText}
-            keyboardType="decimal-pad"
-            selectTextOnFocus
             style={[styles.volumeInput, { color: c.text }]}
           />
           <Pressable accessibilityRole="button" accessibilityLabel="More volume" hitSlop={6} onPress={() => step(1)}>
@@ -132,6 +131,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 8,
   },
-  volumeInput: { minWidth: 52, textAlign: 'center', fontSize: 16, fontWeight: '600', fontVariant: ['tabular-nums'], paddingVertical: 4 },
+  volumeInput: { minWidth: 52, fontSize: 16, fontWeight: '600', paddingVertical: 4 },
   status: { fontSize: 12, textAlign: 'center' },
 });
