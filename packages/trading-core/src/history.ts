@@ -23,6 +23,8 @@ export interface HistoryDeal {
   fee: number;
   symbol: string;
   comment: string;
+  /** ENUM_DEAL_REASON: 4 stop loss, 5 take profit, 6 stop out. */
+  reason?: number;
 }
 
 export interface HistoryOrder {
@@ -174,7 +176,25 @@ export interface ClosedPosition {
   fee: number;
   /** profit + swap + commission + fee. */
   net: number;
+  /** What the last closing deal was made by, when it was one of these. */
+  closedBy?: 'sl' | 'tp' | 'so';
   deals: HistoryDeal[];
+}
+
+const CLOSE_REASONS: Record<number, 'sl' | 'tp' | 'so'> = { 4: 'sl', 5: 'tp', 6: 'so' };
+
+export type HistorySort = 'time' | 'symbol' | 'profit' | 'ticket';
+
+/** Closed positions in another order; choosing the same order again turns it round. */
+export function sortClosedPositions(list: readonly ClosedPosition[], by: HistorySort, reversed: boolean): ClosedPosition[] {
+  const compare = {
+    time: (a: ClosedPosition, b: ClosedPosition) => b.closeTime - a.closeTime,
+    symbol: (a: ClosedPosition, b: ClosedPosition) => a.symbol.localeCompare(b.symbol) || b.closeTime - a.closeTime,
+    profit: (a: ClosedPosition, b: ClosedPosition) => b.net - a.net,
+    ticket: (a: ClosedPosition, b: ClosedPosition) => b.positionId - a.positionId,
+  }[by];
+  const sorted = [...list].sort(compare);
+  return reversed ? sorted.reverse() : sorted;
 }
 
 function weightedPrice(deals: readonly HistoryDeal[]): number {
@@ -213,6 +233,7 @@ export function closedPositions(deals: readonly HistoryDeal[]): ClosedPosition[]
     const swap = sum('swap', list);
     const commission = sum('commission', list);
     const fee = sum('fee', list);
+    const closedBy = CLOSE_REASONS[outs.reduce((a, d) => (d.time >= a.time ? d : a)).reason ?? -1];
     result.push({
       positionId,
       symbol: list[0]!.symbol,
@@ -226,6 +247,7 @@ export function closedPositions(deals: readonly HistoryDeal[]): ClosedPosition[]
       commission,
       fee,
       net: round2(profit + swap + commission + fee),
+      ...(closedBy ? { closedBy } : {}),
       deals: [...list].sort((a, b) => a.time - b.time),
     });
   }

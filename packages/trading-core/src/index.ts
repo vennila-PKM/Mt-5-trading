@@ -10,3 +10,6 @@ export * from './depth.ts';
 export * from './alerts.ts';
 export * from './preferences.ts';
 export * from './submit.ts';
+export * from './indicators.ts';
+export * from './drawings.ts';
+export * from './expiration.ts';

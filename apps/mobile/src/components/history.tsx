@@ -30,7 +30,7 @@ function priceFormatter(digits: DigitsMap, symbol: string) {
 }
 
 /** A row that shows more when tapped, the way trading terminals list history. */
-function ExpandableRow({ children, details }: { children: React.ReactNode; details: React.ReactNode }) {
+function ExpandableRow({ children, details, mark }: { children: React.ReactNode; details: React.ReactNode; mark?: string | null }) {
   const c = usePalette();
   const [open, setOpen] = useState(false);
   return (
@@ -39,6 +39,7 @@ function ExpandableRow({ children, details }: { children: React.ReactNode; detai
       accessibilityState={{ expanded: open }}
       style={({ pressed }) => [styles.row, { borderBottomColor: c.border, backgroundColor: pressed ? c.surfaceAlt : 'transparent' }]}
     >
+      {mark ? <View style={[styles.mark, { backgroundColor: mark }]} /> : null}
       <View style={styles.rowTop}>{children}</View>
       {open ? <View style={styles.details}>{details}</View> : null}
     </Pressable>
@@ -55,15 +56,24 @@ function Title({ symbol, label, color }: { symbol: string; label: string; color:
   );
 }
 
+/** How trading terminals mark positions their stops closed: a red line for the loss side, green for the profit side. */
+const CLOSED_BY: Record<NonNullable<ClosedPosition['closedBy']>, { label: string; color: string }> = {
+  sl: { label: 'Stop loss', color: '#E5484D' },
+  tp: { label: 'Take profit', color: '#2FA866' },
+  so: { label: 'Stop out: too little margin', color: '#E5484D' },
+};
+
 export const ClosedPositionRow = memo(function ClosedPositionRow({ position: p, digits }: { position: ClosedPosition; digits: DigitsMap }) {
   const c = usePalette();
   const fmt = priceFormatter(digits, p.symbol);
   return (
     <ExpandableRow
+      mark={p.closedBy ? CLOSED_BY[p.closedBy].color : null}
       details={
         <>
           <KeyValue label="Opened" value={p.openTime ? formatServerDateTime(p.openTime) : 'before this period'} />
           <KeyValue label="Closed" value={formatServerDateTime(p.closeTime)} />
+          {p.closedBy ? <KeyValue label="Closed by" value={CLOSED_BY[p.closedBy].label} /> : null}
           <KeyValue label="Profit" value={formatMoney(p.profit)} />
           <KeyValue label="Swap" value={formatMoney(p.swap)} />
           <KeyValue label="Commission" value={formatMoney(p.commission)} />
@@ -194,6 +204,7 @@ export function HistorySummaryCard({ summary: s, currency, symbolFiltered }: { s
 
 const styles = StyleSheet.create({
   row: { paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  mark: { position: 'absolute', left: 0, top: 4, bottom: 4, width: 3, borderRadius: 2 },
   rowTop: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   main: { flex: 1, gap: 2 },
   right: { alignItems: 'flex-end', gap: 2 },

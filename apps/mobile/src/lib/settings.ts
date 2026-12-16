@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import { Appearance } from 'react-native';
-import { MAX_DEFAULT_VOLUME, MAX_DEVIATION_POINTS } from '@mt5/trading-core';
+import { isTimeframeId, MAX_DEFAULT_VOLUME, MAX_DEVIATION_POINTS, QUICK_TIMEFRAMES, TIMEFRAMES, type TimeframeId } from '@mt5/trading-core';
 
 import { loadAppSettings, saveAppSettings } from '@/gateway/storage';
+import { CHART_SCHEME_LABELS, type ChartScheme } from '@/theme/colors';
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
 
@@ -17,7 +18,12 @@ export interface ChartDisplay {
   tradeLevels: boolean;
   /** Tick volume of each bar, in a strip under the prices. */
   volumes: boolean;
+  /** Lines where a new day (or a longer period on longer timeframes) begins. */
+  separators: boolean;
 }
+
+/** Most timeframes kept as favourites. */
+export const MAX_FAVORITES = 9;
 
 export interface TradingSettings {
   /** Volume new orders start with, in lots; null starts at the symbol's minimum. */
@@ -30,19 +36,34 @@ export interface TradingSettings {
 
 export interface AppSettings {
   theme: ThemeChoice;
+  /** Quotes with spread, time, high and low; otherwise only bid and ask. */
+  advancedQuotes: boolean;
+  /** Timeframes listed first on the chart. */
+  timeframes: TimeframeId[];
+  chartScheme: ChartScheme;
   chart: ChartDisplay;
   trading: TradingSettings;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
-  chart: { ohlc: true, grid: true, askLine: false, tradeLevels: true, volumes: false },
+  advancedQuotes: true,
+  timeframes: [...QUICK_TIMEFRAMES],
+  chartScheme: 'theme',
+  chart: { ohlc: true, grid: true, askLine: false, tradeLevels: true, volumes: false, separators: false },
   trading: { defaultVolume: null, deviation: null, oneTap: false },
 };
 
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
 const numberOrNull = (value: unknown, max: number, integer: boolean): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max && (!integer || Number.isInteger(value)) ? value : null;
+
+/** Favourite timeframes, shortest first, without repeats. */
+export function sanitizeTimeframes(raw: unknown): TimeframeId[] {
+  const chosen = Array.isArray(raw) ? raw.filter((t): t is TimeframeId => typeof t === 'string' && isTimeframeId(t)) : [];
+  const list = TIMEFRAMES.map((t) => t.id).filter((id) => chosen.includes(id)).slice(0, MAX_FAVORITES);
+  return list.length ? list : [...QUICK_TIMEFRAMES];
+}
 
 /** Settings as stored, with anything missing or malformed replaced by its default. */
 export function sanitizeSettings(raw: unknown): AppSettings {
@@ -53,12 +74,16 @@ export function sanitizeSettings(raw: unknown): AppSettings {
   const volume = numberOrNull(trading.defaultVolume, MAX_DEFAULT_VOLUME, false);
   return {
     theme: r.theme === 'light' || r.theme === 'dark' ? r.theme : 'system',
+    advancedQuotes: bool(r.advancedQuotes, d.advancedQuotes),
+    timeframes: sanitizeTimeframes(r.timeframes),
+    chartScheme: typeof r.chartScheme === 'string' && Object.hasOwn(CHART_SCHEME_LABELS, r.chartScheme) ? (r.chartScheme as ChartScheme) : d.chartScheme,
     chart: {
       ohlc: bool(chart.ohlc, d.chart.ohlc),
       grid: bool(chart.grid, d.chart.grid),
       askLine: bool(chart.askLine, d.chart.askLine),
       tradeLevels: bool(chart.tradeLevels, d.chart.tradeLevels),
       volumes: bool(chart.volumes, d.chart.volumes),
+      separators: bool(chart.separators, d.chart.separators),
     },
     trading: {
       defaultVolume: volume !== null && volume > 0 ? volume : null,
@@ -94,9 +119,19 @@ class SettingsStore {
   }
 
   /** Change some settings; they apply at once and are saved in the background. */
-  update(change: { theme?: ThemeChoice; chart?: Partial<ChartDisplay>; trading?: Partial<TradingSettings> }): Promise<void> {
+  update(change: {
+    theme?: ThemeChoice;
+    advancedQuotes?: boolean;
+    timeframes?: TimeframeId[];
+    chartScheme?: ChartScheme;
+    chart?: Partial<ChartDisplay>;
+    trading?: Partial<TradingSettings>;
+  }): Promise<void> {
     const next: AppSettings = {
       theme: change.theme ?? this.value.theme,
+      advancedQuotes: change.advancedQuotes ?? this.value.advancedQuotes,
+      timeframes: change.timeframes ? sanitizeTimeframes(change.timeframes) : this.value.timeframes,
+      chartScheme: change.chartScheme ?? this.value.chartScheme,
       chart: { ...this.value.chart, ...change.chart },
       trading: { ...this.value.trading, ...change.trading },
     };

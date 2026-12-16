@@ -27,8 +27,9 @@
 - **Algo Trading must be on** in the MT5 terminal the gateway runs. The gateway trades through the
   terminal's programming interface, which the trade server refuses while that switch is off. The
   app checks it and explains when orders would be refused.
-- **Expiration.** New pending orders are good till cancelled. Orders that already have another
-  expiration (today, a set time) keep it when modified, but the app cannot set one yet.
+- **Expiration and Close by need a current gateway.** The app offers them only when the gateway lists
+  `expiration` and `close_by` in `/status`: an older one would ignore the expiration and place the
+  order good till cancelled. Close by also needs a hedging account and an opposite position.
 - **Slippage and filling.** The maximum deviation is one setting for all symbols (Settings → Trading;
   empty uses the gateway's `GATEWAY_DEVIATION_POINTS`). Trade servers apply it only to symbols with
   instant or request execution. The filling mode is not chosen: the gateway picks one the symbol
@@ -38,8 +39,9 @@
   the same order again within 10 minutes cannot place it twice, also after leaving the screen, but not
   after the app was restarted or when the volume, prices or symbol were changed: that is a new order.
 - **One-tap trading** skips the confirmation step for new orders (order form and the chart's Sell /
-  Buy panel) once switched on and accepted. Closing, modifying and cancelling still ask.
-- **Not built:** closing a position by an opposite one (close by), and trailing stops. A trailing stop in MT5 runs inside the desktop
+  Buy panel) once switched on and accepted. Closing and cancelling still ask. Changed prices are sent
+  when Modify is pressed, on the chart as on the other screens.
+- **Not built:** trailing stops, and swiping rows on the Trade tab. A trailing stop in MT5 runs inside the desktop
   terminal, not on the trade server, so it would need the gateway to implement it.
 - **Validation in the app is advisory.** The form warns about volume, price side and stops level,
   but the trade server decides; its rejection message is shown as-is with a hint for common codes.
@@ -62,9 +64,15 @@
   rest afterwards, so a chart can first load with bars missing. The app asks again after 2, 7 and 22
   seconds while there are holes (other than weekends). Bars that arrive later show when the chart is
   opened again.
-- **Not built:** indicators, drawing objects, several charts at once, placing or dragging orders on
-  the chart (other than the one-tap Sell / Buy panel), and chart colour settings. Trade lines are drawn only while their price is inside the
-  visible range; the scale does not stretch to include them.
+- **Indicators are computed in the app** from the loaded bars, with MT5's published formulas. Averages that
+  depend on all earlier bars (exponential, smoothed) can differ slightly from the terminal at the old
+  end of the loaded history.
+- **Trade lines** are drawn only while their price is inside the visible range; the scale stretches to
+  include them only for the order or position being changed. Changing a level is always: select it,
+  drag it, press Modify. Nothing is sent while dragging.
+- **Not built:** Market Profile, indicators applied to other indicators, several charts at once, a
+  landscape layout, and MT5's less common drawing objects (Gann, Elliott, arrows, text). Drawings and
+  indicators are kept on the phone, not shared with the terminal.
 - **Pinch zoom** is checked by unit tests of the zoom maths; the Android emulator's input tool sends
   only single touches, so the two-finger gesture itself has not been tried on a device yet.
 

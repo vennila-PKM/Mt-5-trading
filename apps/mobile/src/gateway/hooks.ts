@@ -69,6 +69,42 @@ export function useSymbolDetails(name: string | undefined): { symbol: SymbolDeta
   return state.key === key ? { symbol: state.symbol, error: state.error, retry } : { symbol: null, error: null, retry };
 }
 
+interface GatewayFeatures {
+  closeBy: boolean;
+  expiration: boolean;
+  serverOffset: number | null;
+}
+
+/** The last answer of each connection, so a screen opened later shows its fields at once. */
+const lastFeatures = new WeakMap<object, GatewayFeatures>();
+
+/**
+ * What the connected gateway supports, and the trade server's clock against the phone's, in seconds.
+ * Null until it has answered.
+ */
+export function useGatewayFeatures(): GatewayFeatures | null {
+  const { client } = useGateway();
+  const [known, setKnown] = useState<{ client: object; features: GatewayFeatures } | null>(null);
+  useEffect(() => {
+    if (!client) return;
+    let active = true;
+    client
+      .status()
+      .then((s) => {
+        const has = (f: string) => s.features?.includes(f) ?? false;
+        const features = { closeBy: has('close_by'), expiration: has('expiration'), serverOffset: s.server_time_offset_s };
+        lastFeatures.set(client, features);
+        if (active) setKnown({ client, features });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [client]);
+  if (!client) return null;
+  return known?.client === client ? known.features : (lastFeatures.get(client) ?? null);
+}
+
 export interface TradingPermission {
   /** null until known. */
   allowed: boolean | null;
