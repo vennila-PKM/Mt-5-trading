@@ -44,7 +44,7 @@ Every route except `GET /health` needs `Authorization: Bearer <GATEWAY_API_TOKEN
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/status` | terminal connection and current account |
+| GET | `/status` | terminal connection and current account; `features` lists what this version adds (`close_by`, `expiration`) |
 | POST | `/session/login` | log the terminal into an account `{login, password, server}` (password is passed through, not stored) |
 | GET | `/account` | balance, equity, margin, free margin, margin level, leverage, currency |
 | GET | `/symbols?group=&q=&limit=&watched=` | symbol list. `group`: MT5 group filter, e.g. `*USD*`. `q`: search name and description, ranked exact > prefix > contains > description. `limit`: 1–1000. `watched=true`: Market Watch only, with bid / ask / daily low / high / change |
@@ -56,11 +56,12 @@ Every route except `GET /health` needs `Authorization: Bearer <GATEWAY_API_TOKEN
 | DELETE | `/symbols/{name}/book` | release the terminal's depth subscription |
 | GET | `/positions`, `/orders` | open positions, pending orders |
 | POST | `/orders/check` | margin and validity of an order from the trade server, without placing it. `margin` is the whole account's margin after the order (as in MT5), `margin_added` what this order adds to it, `margin_order` what it needs on its own |
-| POST | `/orders` | place a market or pending order; optional `request_id` (see below) |
+| POST | `/orders` | place a market or pending order; optional `request_id` (see below). Pending orders: optional `expiration` (`gtc`, `day`, `specified`, `specified_day`) with `expiration_time`, seconds on the trade server's clock |
 | GET | `/trade-requests/{request_id}` | what became of an order or close: `{state, result, error}`, `state` one of `done`, `refused`, `pending`, `unconfirmed`, `unknown` |
-| PATCH / DELETE | `/orders/{ticket}` | modify / cancel a pending order |
+| PATCH / DELETE | `/orders/{ticket}` | modify / cancel a pending order; without `expiration` it keeps the one it has |
 | PATCH | `/positions/{ticket}` | set stop loss / take profit |
 | POST | `/positions/{ticket}/close` | close in full, or in part with `{volume}`; optional `{deviation}` in points overrides `GATEWAY_DEVIATION_POINTS`; optional `request_id` |
+| POST | `/positions/{ticket}/close-by` | close against an opposite position `{opposite, request_id}` (hedging accounts); what is left of the larger stays open |
 | GET | `/history/deals`, `/history/orders` | `?from=&to=` (ISO dates, UTC; default last 30 days) |
 | GET / POST | `/alerts` | price alerts of the current account; create with `{symbol, field: bid\|ask, condition: above\|below, price, comment}` (fires once, then switches off) |
 | PATCH / DELETE | `/alerts/{id}` | change or delete an alert; `{enabled: true}` re-arms a fired one |

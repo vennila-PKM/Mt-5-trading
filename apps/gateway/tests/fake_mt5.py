@@ -17,6 +17,7 @@ TRADE_ACTION_PENDING = 5
 TRADE_ACTION_SLTP = 6
 TRADE_ACTION_MODIFY = 7
 TRADE_ACTION_REMOVE = 8
+TRADE_ACTION_CLOSE_BY = 10
 ORDER_TYPE_BUY = 0
 ORDER_TYPE_SELL = 1
 ORDER_TYPE_BUY_LIMIT = 2
@@ -29,6 +30,9 @@ ORDER_FILLING_FOK = 0
 ORDER_FILLING_IOC = 1
 ORDER_FILLING_RETURN = 2
 ORDER_TIME_GTC = 0
+ORDER_TIME_DAY = 1
+ORDER_TIME_SPECIFIED = 2
+ORDER_TIME_SPECIFIED_DAY = 3
 POSITION_TYPE_BUY = 0
 POSITION_TYPE_SELL = 1
 TRADE_RETCODE_PLACED = 10008
@@ -47,7 +51,8 @@ SymbolInfo = namedtuple(
     "SymbolInfo",
     "name description path digits point visible select filling_mode trade_tick_size trade_tick_value "
     "trade_contract_size trade_calc_mode volume_min volume_max volume_step trade_stops_level margin_initial "
-    "currency_base currency_profit currency_margin bid ask bidhigh bidlow price_change spread time trade_mode",
+    "currency_base currency_profit currency_margin bid ask bidhigh bidlow price_change spread time trade_mode expiration_mode",
+    defaults=(15,),
 )
 Tick = namedtuple("Tick", "time bid ask last volume time_msc flags volume_real")
 Position = namedtuple("Position", "ticket type symbol volume price_open sl tp profit magic", defaults=(0,))

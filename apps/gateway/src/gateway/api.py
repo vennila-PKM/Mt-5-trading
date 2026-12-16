@@ -21,13 +21,16 @@ from .config import Settings
 from .notify import Monitor, Store
 from .push import TOKEN_PATTERN, PushSender, device_id, mask
 from .terminal import NotFound, Terminal, TerminalError, TradeRejected
-from .trading import InvalidOrder, OrderType
+from .trading import Expiration, InvalidOrder, OrderType
 from .requests import REQUEST_ID_PATTERN, TradeRequests, TradeUnconfirmed
 
 MAX_BARS = 5000
 MAX_SYMBOLS = 1000
 STREAM_AUTH_TIMEOUT_S = 10
 WS_UNAUTHORIZED = 4401
+FEATURES = ["close_by", "expiration"]
+"""What this gateway can do beyond its first version. Apps check this before offering it: an older
+gateway ignores fields it does not know, so an expiration sent to it would be lost without a word."""
 
 
 class LoginIn(BaseModel):
@@ -46,6 +49,8 @@ class OrderIn(BaseModel):
     tp: float = Field(default=0.0, ge=0)
     deviation: int | None = Field(default=None, ge=0)
     comment: str = Field(default="", max_length=31)
+    expiration: Expiration = Field(default="gtc", description="Pending orders only")
+    expiration_time: int | None = Field(default=None, gt=0, description="For specified and specified_day: seconds, trade server's clock")
     request_id: str | None = Field(
         default=None, pattern=REQUEST_ID_PATTERN, description="Chosen by the app; repeating it never sends the order twice"
     )
@@ -59,6 +64,13 @@ class StopsIn(BaseModel):
 class CloseIn(BaseModel):
     volume: float | None = Field(default=None, gt=0, description="Omit to close the whole position")
     deviation: int | None = Field(default=None, ge=0, description="Maximum slippage in points; omit for the gateway default")
+    request_id: str | None = Field(
+        default=None, pattern=REQUEST_ID_PATTERN, description="Chosen by the app; repeating it never sends the order twice"
+    )
+
+
+class CloseByIn(BaseModel):
+    opposite: int = Field(gt=0, description="Ticket of the opposite position")
     request_id: str | None = Field(
         default=None, pattern=REQUEST_ID_PATTERN, description="Chosen by the app; repeating it never sends the order twice"
     )
@@ -105,6 +117,8 @@ class ModifyOrderIn(BaseModel):
     sl: float = Field(default=0.0, ge=0)
     tp: float = Field(default=0.0, ge=0)
     stoplimit: float | None = Field(default=None, gt=0)
+    expiration: Expiration | None = Field(default=None, description="Omit to keep the order's expiration")
+    expiration_time: int | None = Field(default=None, gt=0)
 
 
 Timeframe = Literal[
@@ -233,7 +247,7 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
 
     @app.get("/status", dependencies=auth)
     def status() -> dict[str, Any]:
-        return terminal.status()
+        return {**terminal.status(), "features": FEATURES}
 
     @app.post("/session/login", dependencies=auth)
     def login(body: LoginIn) -> dict[str, Any]:
@@ -324,7 +338,7 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
 
     @app.patch("/orders/{ticket}", dependencies=auth)
     def modify_order(ticket: int, body: ModifyOrderIn) -> dict[str, Any]:
-        return terminal.send(terminal.modify_order_request(ticket, body.price, body.sl, body.tp, body.stoplimit))
+        return terminal.send(terminal.modify_order_request(ticket, **body.model_dump()))
 
     @app.delete("/orders/{ticket}", dependencies=auth)
     def cancel_order(ticket: int) -> dict[str, Any]:
@@ -341,6 +355,13 @@ def create_app(terminal: Terminal, settings: Settings, *, manage_terminal: bool 
             body.request_id,
             {"close": ticket, **body.model_dump()},
             lambda: terminal.close_request(ticket, body.volume, body.deviation),
+        )
+
+    @app.post("/positions/{ticket}/close-by", dependencies=auth)
+    def close_position_by(ticket: int, body: CloseByIn) -> dict[str, Any]:
+        """Close a position by an opposite one in the same symbol (hedging accounts)."""
+        return requests.submit(
+            body.request_id, {"close_by": ticket, **body.model_dump()}, lambda: terminal.close_by_request(ticket, body.opposite)
         )
 
     # -- history ----------------------------------------------------------------------------

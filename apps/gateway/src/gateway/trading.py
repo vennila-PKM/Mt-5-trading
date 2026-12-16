@@ -20,6 +20,10 @@ OrderType = Literal[
     "sell_stop_limit",
 ]
 
+Expiration = Literal["gtc", "day", "specified", "specified_day"]
+"""How long a pending order stays. ``day``: to the end of the trading day; ``specified``: to a time;
+``specified_day``: to 00:00 of a day."""
+
 MARKET_TYPES = ("buy", "sell")
 STOP_LIMIT_TYPES = ("buy_stop_limit", "sell_stop_limit")
 
@@ -59,6 +63,20 @@ def pick_filling(mt5: Any, symbol: Any) -> int:
     return mt5.ORDER_FILLING_RETURN
 
 
+def expiration_fields(mt5: Any, symbol: Any, expiration: Expiration, until: int | None) -> dict[str, Any]:
+    """``type_time`` and ``expiration`` of a pending order. ``until`` is in seconds on the trade server's clock."""
+    bit = ("gtc", "day", "specified", "specified_day").index(expiration)
+    # SYMBOL_EXPIRATION_MODE has one bit per kind. A symbol that does not say is left to the trade server.
+    if not int(getattr(symbol, "expiration_mode", 15)) & (1 << bit):
+        raise InvalidOrder(f"{symbol.name} does not allow this expiration")
+    fields: dict[str, Any] = {"type_time": getattr(mt5, f"ORDER_TIME_{expiration.upper()}")}
+    if expiration in ("specified", "specified_day"):
+        if until is None or until <= 0:
+            raise InvalidOrder("this expiration needs a time")
+        fields["expiration"] = int(until)
+    return fields
+
+
 def build_order(
     mt5: Any,
     symbol: Any,
@@ -72,6 +90,8 @@ def build_order(
     tp: float = 0.0,
     deviation: int = 20,
     comment: str = "",
+    expiration: Expiration = "gtc",
+    expiration_time: int | None = None,
 ) -> dict[str, Any]:
     """Request for a new market or pending order."""
     if volume <= 0:
@@ -96,7 +116,7 @@ def build_order(
         raise InvalidOrder("pending orders need a price")
     request["action"] = mt5.TRADE_ACTION_PENDING
     request["price"] = float(price)
-    request["type_time"] = mt5.ORDER_TIME_GTC
+    request.update(expiration_fields(mt5, symbol, expiration, expiration_time))
     if order_type in STOP_LIMIT_TYPES:
         if stoplimit is None or stoplimit <= 0:
             raise InvalidOrder("stop-limit orders need a stoplimit price")
@@ -133,6 +153,21 @@ def build_close(
     }
 
 
+def build_close_by(mt5: Any, position: Any, opposite: Any) -> dict[str, Any]:
+    """Request closing a position by an opposite one in the same symbol. The smaller volume of the two is
+    closed on both sides; what is left of the larger stays open."""
+    if position.ticket == opposite.ticket or position.symbol != opposite.symbol:
+        raise InvalidOrder("close by needs another position in the same symbol")
+    if position.type == opposite.type:
+        raise InvalidOrder("close by needs a position in the opposite direction")
+    return {
+        "action": mt5.TRADE_ACTION_CLOSE_BY,
+        "symbol": position.symbol,
+        "position": int(position.ticket),
+        "position_by": int(opposite.ticket),
+    }
+
+
 def build_position_stops(mt5: Any, position: Any, *, sl: float, tp: float) -> dict[str, Any]:
     """Request setting a position's stop loss and take profit (0 removes a level)."""
     return {
@@ -152,8 +187,10 @@ def build_modify_order(
     sl: float,
     tp: float,
     stoplimit: float | None = None,
+    expires: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Request changing a pending order's price and stops."""
+    """Request changing a pending order's price and stops. It keeps its expiration unless ``expires``
+    (from ``expiration_fields``) gives another."""
     if price <= 0:
         raise InvalidOrder("price must be positive")
     request: dict[str, Any] = {
@@ -163,8 +200,7 @@ def build_modify_order(
         "price": float(price),
         "sl": float(sl or 0.0),
         "tp": float(tp or 0.0),
-        "type_time": order.type_time,
-        "expiration": order.time_expiration,
+        **(expires or {"type_time": order.type_time, "expiration": order.time_expiration}),
     }
     if stoplimit:
         request["stoplimit"] = float(stoplimit)

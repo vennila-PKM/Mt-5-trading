@@ -474,13 +474,24 @@ class Terminal:
             self.mt5, symbol, tick, position, volume=volume, deviation=self._deviation if deviation is None else deviation
         )
 
+    def close_by_request(self, ticket: int, opposite: int) -> dict[str, Any]:
+        return trading.build_close_by(self.mt5, self._position(ticket), self._position(opposite))
+
     def position_stops_request(self, ticket: int, sl: float, tp: float) -> dict[str, Any]:
         return trading.build_position_stops(self.mt5, self._position(ticket), sl=sl, tp=tp)
 
     def modify_order_request(
-        self, ticket: int, price: float, sl: float, tp: float, stoplimit: float | None = None
+        self, ticket: int, price: float, sl: float, tp: float, stoplimit: float | None = None,
+        expiration: trading.Expiration | None = None, expiration_time: int | None = None,
     ) -> dict[str, Any]:
-        return trading.build_modify_order(self.mt5, self._pending(ticket), price=price, sl=sl, tp=tp, stoplimit=stoplimit)
+        order = self._pending(ticket)
+        expires = None
+        if expiration is not None:
+            symbol = self._find("symbol_info", order.symbol, what=f"symbol {order.symbol}")
+            expires = trading.expiration_fields(self.mt5, symbol, expiration, expiration_time)
+        return trading.build_modify_order(
+            self.mt5, order, price=price, sl=sl, tp=tp, stoplimit=stoplimit, expires=expires
+        )
 
     def cancel_order_request(self, ticket: int) -> dict[str, Any]:
         return trading.build_cancel_order(self.mt5, self._pending(ticket))
