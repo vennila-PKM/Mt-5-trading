@@ -16,7 +16,9 @@ export function NumberInput({ boxStyle, style, onFocus, onBlur, ...props }: Prop
   const [editing, setEditing] = useState(false);
   return (
     <Pressable accessible={false} onPress={() => input.current?.focus()} style={boxStyle}>
-      <View pointerEvents={editing ? 'auto' : 'none'} style={styles.fill}>
+      {/* Not collapsable: otherwise this view comes and goes with pointerEvents, the field is attached
+          anew when editing starts, and Android gives the focus to the first field of the screen. */}
+      <View collapsable={false} pointerEvents={editing ? 'auto' : 'none'} style={styles.fill}>
         <TextInput
           ref={input}
           keyboardType="decimal-pad"
