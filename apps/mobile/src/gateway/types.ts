@@ -1,6 +1,6 @@
 /** Shapes of the gateway's JSON responses (see apps/gateway/README.md). Field names are MT5's. */
 
-import type { AlertCondition, AlertField, OrderType } from '@mt5/trading-core';
+import type { AlertCondition, AlertField, Expiration, OrderType } from '@mt5/trading-core';
 
 /** MT5 account trade modes. */
 export const ACCOUNT_DEMO = 0;
@@ -25,7 +25,11 @@ export interface Account {
   trade_allowed: boolean;
   /** False when the broker does not allow automated trading on this account. */
   trade_expert: boolean;
+  /** ACCOUNT_MARGIN_MODE_*: 2 is hedging, where opposite positions in a symbol can exist side by side. */
+  margin_mode?: number;
 }
+
+export const MARGIN_MODE_HEDGING = 2;
 
 export interface TerminalInfo {
   connected: boolean;
@@ -44,6 +48,8 @@ export interface GatewayStatus {
   connected: boolean;
   account: Account | null;
   server_time_offset_s: number | null;
+  /** What the gateway can do beyond its first version. Missing from older gateways. */
+  features?: string[];
 }
 
 /** SYMBOL_TRADE_MODE_* values. */
@@ -105,6 +111,8 @@ export interface SymbolDetails extends WatchedSymbol {
   volume_step: number;
   swap_long: number;
   swap_short: number;
+  /** SYMBOL_EXPIRATION_MODE bits: 1 until cancelled, 2 today, 4 a time, 8 a day. */
+  expiration_mode?: number;
   spec: { calcMode: string | null };
 }
 
@@ -170,6 +178,10 @@ export interface OrderRequest {
   /** Maximum slippage in points for market orders; omitted uses the gateway's setting. */
   deviation?: number;
   comment?: string;
+  /** Pending orders. Only for gateways with the `expiration` feature: others ignore it. */
+  expiration?: Expiration;
+  /** For a time or a day: seconds on the trade server's clock. */
+  expiration_time?: number;
 }
 
 /** MT5 MqlTradeCheckResult: the account as it would be after the order. */

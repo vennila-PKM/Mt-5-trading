@@ -1,4 +1,4 @@
-import type { BookLevel, ChartBar, HistoryDeal, HistoryOrder, TimeframeId } from '@mt5/trading-core';
+import type { BookLevel, ChartBar, Expiration, HistoryDeal, HistoryOrder, TimeframeId } from '@mt5/trading-core';
 
 import type {
   Account,
@@ -201,7 +201,16 @@ export class GatewayClient {
     });
   }
 
-  modifyOrder(ticket: number, change: { price: number; sl: number; tp: number; stoplimit?: number }): Promise<TradeResult> {
+  /** Close a position by an opposite one in the same symbol; what is left of the larger stays open. */
+  closePositionBy(ticket: number, opposite: number, requestId: string): Promise<TradeResult> {
+    return this.request('POST', `/positions/${ticket}/close-by`, { opposite, request_id: requestId });
+  }
+
+  /** Without `expiration` the order keeps the one it has. */
+  modifyOrder(
+    ticket: number,
+    change: { price: number; sl: number; tp: number; stoplimit?: number; expiration?: Expiration; expiration_time?: number },
+  ): Promise<TradeResult> {
     return this.request('PATCH', `/orders/${ticket}`, change);
   }
 

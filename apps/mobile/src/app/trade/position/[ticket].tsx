@@ -15,12 +15,13 @@ import {
 
 import { LoadError } from '@/components/LoadError';
 import { NumberStepper, PricesStoppedNote, profitColor, TradeButton, TradingBlockedNote } from '@/components/trade';
-import { Button, Card, EmptyState, ErrorText, KeyValue, Note, SectionHeader } from '@/components/ui';
+import { Button, Card, EmptyState, ErrorText, KeyValue, ListRow, Note, SectionHeader } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
-import { useSubmitTrade, useSymbolDetails, useTradingPermission } from '@/gateway/hooks';
+import { useGatewayFeatures, useSubmitTrade, useSymbolDetails, useTradingPermission } from '@/gateway/hooks';
 import { useQuote } from '@/gateway/ticks';
-import { usePosition } from '@/gateway/trade';
+import { usePosition, usePositions } from '@/gateway/trade';
+import { oppositePositions, positionTitle, useTradeActions } from '@/gateway/tradeActions';
 import type { Position, SymbolDetails } from '@/gateway/types';
 import { formatMoney, formatProfit, formatServerDateTime } from '@/lib/format';
 import { settings } from '@/lib/settings';
@@ -62,9 +63,13 @@ export default function PositionScreen() {
 
 function PositionDetails({ position, symbol }: { position: Position; symbol: SymbolDetails }) {
   const c = usePalette();
-  const { client, quotes, account, addStreamSymbol, refreshTrade } = useGateway();
+  const { client, quotes, trade, account, addStreamSymbol, refreshTrade } = useGateway();
   const permission = useTradingPermission();
   const submit = useSubmitTrade();
+  const actions = useTradeActions();
+  const features = useGatewayFeatures();
+  const all = usePositions(trade);
+  const opposite = features?.closeBy ? oppositePositions(position, all, account?.margin_mode) : [];
   const live = useQuote(quotes, symbol.name);
   const spec = useMemo(() => formSpec(symbol), [symbol]);
   const digits = symbol.digits;
@@ -145,7 +150,7 @@ function PositionDetails({ position, symbol }: { position: Position; symbol: Sym
     );
   };
 
-  const blocked = permission.allowed === false || busy !== null;
+  const blocked = permission.allowed === false || busy !== null || actions.busy;
 
   return (
     <View style={styles.body}>
@@ -236,6 +241,22 @@ function PositionDetails({ position, symbol }: { position: Position; symbol: Sym
           {symbol.trade_stops_level > 0 ? `, at least ${symbol.trade_stops_level} points away.` : '.'}
         </Note>
       </View>
+
+      {opposite.length ? (
+        <>
+          <SectionHeader title="Close by an opposite position" />
+          {opposite.map((o) => (
+            <ListRow
+              key={o.ticket}
+              title={positionTitle(o)}
+              subtitle={`#${o.ticket}`}
+              value={formatProfit(o.profit)}
+              disabled={blocked}
+              onPress={() => actions.closeBy(position, o)}
+            />
+          ))}
+        </>
+      ) : null}
     </View>
   );
 }

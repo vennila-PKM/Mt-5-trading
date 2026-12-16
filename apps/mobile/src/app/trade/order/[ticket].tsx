@@ -2,6 +2,10 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
+  allowedExpirations,
+  EXPIRATION_LABELS,
+  expirationFromMt5,
+  expirationProblem,
   formatPrice,
   formatVolume,
   isStopLimit,
@@ -15,26 +19,19 @@ import {
   type OrderType,
 } from '@mt5/trading-core';
 
+import { ExpirationField, serverNow, type ExpirationValue } from '@/components/ExpirationField';
 import { LoadError } from '@/components/LoadError';
 import { NumberStepper, PricesStoppedNote, TradeButton, TradingBlockedNote } from '@/components/trade';
 import { Button, Card, EmptyState, ErrorText, KeyValue, Note, SectionHeader } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
-import { useSymbolDetails, useTradingPermission } from '@/gateway/hooks';
+import { useGatewayFeatures, useSymbolDetails, useTradingPermission } from '@/gateway/hooks';
 import { useQuote } from '@/gateway/ticks';
 import { usePendingOrder } from '@/gateway/trade';
 import type { PendingOrder, SymbolDetails } from '@/gateway/types';
 import { formatServerDateTime } from '@/lib/format';
 import { formSpec } from '@/lib/spec';
 import { usePalette } from '@/theme/colors';
-
-/** ORDER_TIME_* */
-const EXPIRATION_LABELS: Record<number, string> = {
-  0: 'Good till cancelled',
-  1: 'Today',
-  2: 'Specified time',
-  3: 'Specified day',
-};
 
 export default function PendingOrderScreen() {
   const { ticket } = useLocalSearchParams<{ ticket: string }>();
@@ -80,6 +77,7 @@ function OrderDetails({ order, type, symbol }: { order: PendingOrder; type: Orde
   const c = usePalette();
   const { client, quotes, addStreamSymbol, refreshTrade } = useGateway();
   const permission = useTradingPermission();
+  const features = useGatewayFeatures();
   const live = useQuote(quotes, symbol.name);
   const spec = useMemo(() => formSpec(symbol), [symbol]);
   const digits = symbol.digits;
@@ -91,6 +89,12 @@ function OrderDetails({ order, type, symbol }: { order: PendingOrder; type: Orde
   const [stoplimitText, setStoplimitText] = useState(fmt(order.price_stoplimit));
   const [slText, setSlText] = useState(fmt(order.sl));
   const [tpText, setTpText] = useState(fmt(order.tp));
+  const savedKind = expirationFromMt5(order.type_time);
+  const [expiration, setExpiration] = useState<ExpirationValue>({ kind: savedKind, time: order.time_expiration || undefined });
+  const allowed = useMemo(() => allowedExpirations(symbol.expiration_mode), [symbol.expiration_mode]);
+  // An older gateway keeps the expiration whatever is asked, so changing it is not offered there.
+  const canExpire = features?.expiration === true && allowed.length > 0;
+  const expirationChanged = canExpire && (expiration.kind !== savedKind || (expiration.time ?? 0) !== order.time_expiration);
   const [busy, setBusy] = useState<'modify' | 'cancel' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -112,7 +116,8 @@ function OrderDetails({ order, type, symbol }: { order: PendingOrder; type: Orde
     price !== order.price_open ||
     (sl ?? 0) !== order.sl ||
     (tp ?? 0) !== order.tp ||
-    (stopLimit && stoplimit !== order.price_stoplimit);
+    (stopLimit && stoplimit !== order.price_stoplimit) ||
+    expirationChanged;
   const stopsBase = (stopLimit ? stoplimit : price) ?? order.price_open;
 
   const run = async (kind: 'modify' | 'cancel', action: () => Promise<unknown>, done: () => void) => {
@@ -129,7 +134,12 @@ function OrderDetails({ order, type, symbol }: { order: PendingOrder; type: Orde
     }
   };
 
-  const modify = () =>
+  const modify = () => {
+    const problem = expirationChanged ? expirationProblem(expiration.kind, expiration.time, serverNow(features?.serverOffset)) : null;
+    if (problem) {
+      setActionError(problem);
+      return;
+    }
     run(
       'modify',
       () =>
@@ -138,9 +148,11 @@ function OrderDetails({ order, type, symbol }: { order: PendingOrder; type: Orde
           sl: sl ?? 0,
           tp: tp ?? 0,
           ...(stopLimit && stoplimit ? { stoplimit } : {}),
+          ...(expirationChanged ? { expiration: expiration.kind, ...(expiration.time !== undefined ? { expiration_time: expiration.time } : {}) } : {}),
         }),
       () => Alert.alert('Order modified', `${ORDER_TYPE_LABELS[type]} at ${fmt(price)}.`),
     );
+  };
 
   const cancel = () =>
     Alert.alert(`Cancel order #${order.ticket}?`, `${ORDER_TYPE_LABELS[type]} ${formatVolume(order.volume_current, spec)} ${order.symbol} at ${fmt(order.price_open)}`, [
@@ -172,7 +184,7 @@ function OrderDetails({ order, type, symbol }: { order: PendingOrder; type: Orde
         <KeyValue label="Stop loss" value={order.sl ? fmt(order.sl) : '—'} />
         <KeyValue label="Take profit" value={order.tp ? fmt(order.tp) : '—'} />
         <KeyValue label="Volume" value={`${formatVolume(order.volume_current, spec)} of ${formatVolume(order.volume_initial, spec)}`} />
-        <KeyValue label="Expiration" value={EXPIRATION_LABELS[order.type_time] ?? String(order.type_time)} />
+        <KeyValue label="Expiration" value={EXPIRATION_LABELS[savedKind]} />
         {order.time_expiration ? <KeyValue label="Expires (server time)" value={formatServerDateTime(order.time_expiration)} /> : null}
         <KeyValue label="Placed (server time)" value={formatServerDateTime(order.time_setup)} />
         <KeyValue label="Ticket" value={String(order.ticket)} />
@@ -221,6 +233,7 @@ function OrderDetails({ order, type, symbol }: { order: PendingOrder; type: Orde
           onStep={(dir) => setTpText(fmt(stepPrice(tp, dir, stopsBase, spec)))}
           issues={byField('tp')}
         />
+        {canExpire ? <ExpirationField value={expiration} allowed={allowed} serverOffset={features?.serverOffset ?? null} onChange={setExpiration} /> : null}
         <View style={styles.row}>
           <TradeButton
             title="Modify order"
@@ -234,7 +247,7 @@ function OrderDetails({ order, type, symbol }: { order: PendingOrder; type: Orde
           <TradeButton title="Cancel order" side="sell" onPress={cancel} disabled={blocked} busy={busy === 'cancel'} />
         </View>
         <Note>
-          The order keeps its expiration.{' '}
+          {canExpire ? '' : 'The order keeps its expiration. '}
           {symbol.trade_stops_level > 0
             ? `Prices must stay at least ${symbol.trade_stops_level} points from the market.`
             : 'The broker sets no minimum distance from the market for this symbol.'}

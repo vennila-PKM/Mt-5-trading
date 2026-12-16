@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { AccountCard } from '@/components/AccountCard';
-import { KeyValue, ListRow, SectionHeader, Segmented } from '@/components/ui';
+import { KeyValue, ListRow, SectionHeader, Segmented, SwitchRow } from '@/components/ui';
 import { useGateway } from '@/gateway/GatewayProvider';
 import type { GatewayStatus } from '@/gateway/types';
 import { settings, useSettings, type AppSettings, type ThemeChoice } from '@/lib/settings';
@@ -46,7 +46,7 @@ function utcOffset(seconds: number): string {
 
 export default function SettingsScreen() {
   const { config, client, streamState, account } = useGateway();
-  const { theme, chart, trading } = useSettings();
+  const { theme, chart, trading, advancedQuotes } = useSettings();
   const [status, setStatus] = useState<GatewayStatus | null>(null);
 
   useFocusEffect(
@@ -88,7 +88,13 @@ export default function SettingsScreen() {
         <Segmented options={THEMES} value={theme} onChange={(id) => settings.update({ theme: id }).catch(() => undefined)} />
       </View>
 
-      <SectionHeader title="Charts and trading" />
+      <SectionHeader title="Quotes, charts and trading" />
+      <SwitchRow
+        title="Advanced quotes"
+        subtitle="Spread, time, high and low next to the bid and ask"
+        value={advancedQuotes}
+        onChange={(on) => settings.update({ advancedQuotes: on }).catch(() => undefined)}
+      />
       <ListRow title="Charts" subtitle={chartSummary(chart)} onPress={() => router.push('/settings/chart')} />
       <ListRow title="Trading" subtitle={tradingSummary(trading)} onPress={() => router.push('/settings/trading')} />
 

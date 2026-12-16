@@ -1,19 +1,25 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { router, Tabs, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { Alert, FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 
+import { AddAndBell, StreamNote } from '@/components/HeaderButtons';
 import { LoadError } from '@/components/LoadError';
 import { QuoteRow } from '@/components/QuoteRow';
+import { ActionSheet, type SheetMenu } from '@/components/Sheet';
 import { Button, EmptyState } from '@/components/ui';
 import { errorMessage } from '@/gateway/client';
 import { useGateway } from '@/gateway/GatewayProvider';
+import { usePositions } from '@/gateway/trade';
 import type { WatchedSymbol } from '@/gateway/types';
-import { usePalette } from '@/theme/colors';
+import { settings, useSettings } from '@/lib/settings';
+
+const headerRight = () => <AddAndBell label="Add symbol" onAdd={() => router.push('/symbols/add')} />;
 
 export default function QuotesScreen() {
-  const c = usePalette();
-  const { ready, config, client, quotes, streamState, setStreamSymbols } = useGateway();
+  const { ready, config, client, quotes, trade, setStreamSymbols } = useGateway();
+  const { advancedQuotes } = useSettings();
+  const positions = usePositions(trade);
+  const [chosen, setChosen] = useState<WatchedSymbol | null>(null);
   const [symbols, setSymbols] = useState<WatchedSymbol[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,20 +47,11 @@ export default function QuotesScreen() {
     }, [load]),
   );
 
-  // Tapping a quote offers what to do with the symbol, as trading terminals do.
-  const openMenu = useCallback((s: WatchedSymbol) => {
-    // Android shows at most three buttons; tapping outside the dialog cancels.
-    Alert.alert(
-      s.name,
-      s.description,
-      [
-        { text: 'Details', onPress: () => router.push({ pathname: '/symbols/[name]', params: { name: s.name } }) },
-        { text: 'Chart', onPress: () => router.navigate({ pathname: '/chart', params: { symbol: s.name } }) },
-        { text: 'New order', onPress: () => router.push({ pathname: '/trade/new', params: { symbol: s.name } }) },
-      ],
-      { cancelable: true },
-    );
-  }, []);
+  const profits = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of positions ?? []) map.set(p.symbol, (map.get(p.symbol) ?? 0) + p.profit);
+    return map;
+  }, [positions]);
 
   const confirmRemove = useCallback(
     (s: WatchedSymbol) => {
@@ -78,6 +75,24 @@ export default function QuotesScreen() {
     [client, load],
   );
 
+  // Tapping a quote offers what to do with the symbol, as trading terminals do.
+  const menu = (s: WatchedSymbol): SheetMenu => ({
+    title: s.name,
+    subtitle: s.description,
+    actions: [
+      { label: 'New order', icon: 'document-text-outline', onPress: () => router.push({ pathname: '/trade/new', params: { symbol: s.name } }) },
+      { label: 'Chart', icon: 'stats-chart-outline', onPress: () => router.navigate({ pathname: '/chart', params: { symbol: s.name } }) },
+      { label: 'Properties', icon: 'information-circle-outline', onPress: () => router.push({ pathname: '/symbols/[name]', params: { name: s.name } }) },
+      { label: 'Depth of Market', icon: 'layers-outline', onPress: () => router.push({ pathname: '/depth/[name]', params: { name: s.name } }) },
+      {
+        label: advancedQuotes ? 'Simple view mode' : 'Advanced view mode',
+        icon: 'list-outline',
+        onPress: () => settings.update({ advancedQuotes: !advancedQuotes }).catch(() => undefined),
+      },
+      { label: 'Hide', detail: 'Take it off this list', icon: 'eye-off-outline', destructive: true, onPress: () => confirmRemove(s) },
+    ],
+  });
+
   if (!ready) return null;
 
   if (!config) {
@@ -92,19 +107,15 @@ export default function QuotesScreen() {
 
   return (
     <View style={styles.flex}>
-      <View style={[styles.toolbar, { borderBottomColor: c.border }]}>
-        <Text style={[styles.status, { color: streamState === 'open' ? c.textMuted : c.warning }]}>
-          {streamState === 'open' ? 'Live' : streamState === 'unauthorized' ? 'Token rejected' : 'Connecting…'}
-        </Text>
-        <Pressable accessibilityLabel="Add symbol" hitSlop={10} onPress={() => router.push('/symbols/add')}>
-          <Ionicons name="add" size={26} color={c.accent} />
-        </Pressable>
-      </View>
+      <Tabs.Screen options={{ headerRight }} />
+      <StreamNote />
       <LoadError message={error} onRetry={load} />
       <FlatList
         data={symbols}
         keyExtractor={(s) => s.name}
-        renderItem={({ item }) => <QuoteRow symbol={item} onPress={openMenu} onLongPress={confirmRemove} />}
+        renderItem={({ item }) => (
+          <QuoteRow symbol={item} advanced={advancedQuotes} profit={profits.get(item.name)} onPress={setChosen} onLongPress={confirmRemove} />
+        )}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
         ListEmptyComponent={
           loading || error ? undefined : (
@@ -112,19 +123,11 @@ export default function QuotesScreen() {
           )
         }
       />
+      <ActionSheet menu={chosen ? menu(chosen) : null} onClose={() => setChosen(null)} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  toolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  status: { fontSize: 12 },
 });

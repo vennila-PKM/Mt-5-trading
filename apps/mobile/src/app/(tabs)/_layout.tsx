@@ -37,6 +37,7 @@ export default function TabLayout() {
           name={tab.name}
           options={{
             title: tab.title,
+            headerShown: tab.name !== 'chart', // the chart has a toolbar of its own, and needs the height
             tabBarIcon: ({ focused, size }) => (
               <Ionicons name={tab.icon} size={size} color={focused ? c.accent : c.tabInactive} />
             ),

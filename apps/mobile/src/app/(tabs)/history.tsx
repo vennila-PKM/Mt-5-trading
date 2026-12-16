@@ -8,13 +8,16 @@ import {
   isTradeDeal,
   PERIOD_LABELS,
   periodRange,
+  sortClosedPositions,
   summarizeDeals,
   type ClosedPosition,
   type HistoryDeal,
   type HistoryOrder,
+  type HistorySort,
   type PeriodId,
 } from '@mt5/trading-core';
 
+import { SortBar } from '@/components/SortBar';
 import { DateField } from '@/components/DateField';
 import { ClosedPositionRow, DealRow, HistoryOrderRow, HistorySummaryCard, type DigitsMap } from '@/components/history';
 import { Button, Chip, EmptyState, Note, SectionHeader, Segmented } from '@/components/ui';
@@ -29,6 +32,13 @@ const VIEWS: { id: ViewId; label: string }[] = [
   { id: 'positions', label: 'Positions' },
   { id: 'orders', label: 'Orders' },
   { id: 'deals', label: 'Deals' },
+];
+
+const SORTS: { id: HistorySort; label: string }[] = [
+  { id: 'time', label: 'Time' },
+  { id: 'symbol', label: 'Symbol' },
+  { id: 'profit', label: 'Profit' },
+  { id: 'ticket', label: 'Ticket' },
 ];
 
 const PERIODS: PeriodId[] = ['today', 'week', 'month', 'quarter', 'custom'];
@@ -54,6 +64,7 @@ export default function HistoryScreen() {
   const [customFrom, setCustomFrom] = useState(() => new Date(Date.now() - 30 * DAY_MS));
   const [customTo, setCustomTo] = useState(() => new Date());
   const [symbol, setSymbol] = useState<string | null>(null);
+  const [sort, setSort] = useState<{ by: HistorySort; reversed: boolean }>({ by: 'time', reversed: false });
   const [data, setData] = useState<{ deals: HistoryDeal[]; orders: HistoryOrder[] } | null>(null);
   const [digits, setDigits] = useState<DigitsMap>({});
   const [loading, setLoading] = useState(false);
@@ -115,14 +126,14 @@ export default function HistoryScreen() {
     const orders = activeSymbol ? data.orders.filter((o) => o.symbol === activeSymbol) : data.orders;
     let list: Item[];
     if (view === 'positions') {
-      list = closedPositions(deals).map((p) => ({ key: `p${p.positionId}`, kind: 'position', value: p }));
+      list = sortClosedPositions(closedPositions(deals), sort.by, sort.reversed).map((p) => ({ key: `p${p.positionId}`, kind: 'position', value: p }));
     } else if (view === 'orders') {
       list = orders.map((o) => ({ key: `o${o.ticket}`, kind: 'order', value: o }));
     } else {
       list = deals.map((d) => ({ key: `d${d.ticket}`, kind: 'deal', value: d }));
     }
     return { items: list, summary: summarizeDeals(deals) };
-  }, [data, view, activeSymbol]);
+  }, [data, view, activeSymbol, sort]);
 
   // Market orders carry no price; their deal has the fill price.
   const fillPrices = useMemo(() => {
@@ -166,6 +177,9 @@ export default function HistoryScreen() {
             <Chip key={s} label={s} selected={s === activeSymbol} onPress={() => setSymbol(s)} />
           ))}
         </ScrollView>
+      ) : null}
+      {view === 'positions' && items.length > 1 ? (
+        <SortBar options={SORTS} value={sort} onChange={setSort} />
       ) : null}
       <LoadError message={error} onRetry={load} />
     </View>

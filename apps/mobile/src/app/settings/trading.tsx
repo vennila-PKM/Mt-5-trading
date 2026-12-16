@@ -99,8 +99,8 @@ export default function TradingSettings() {
         onChange={changeOneTap}
       />
       <Text style={[styles.footnote, { color: c.textMuted }]}>
-        Closing a position, changing stops and cancelling orders still ask for confirmation. The trade server checks every
-        order either way and its answer is shown.
+        Closing a position and cancelling an order still ask for confirmation; changed prices are sent when you press
+        Modify. The trade server checks every order either way and its answer is shown.
       </Text>
     </ScrollView>
   );
