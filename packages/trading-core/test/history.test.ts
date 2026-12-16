@@ -9,6 +9,7 @@ import {
   historySymbols,
   orderStateLabel,
   periodRange,
+  sortClosedPositions,
   summarizeDeals,
   type HistoryDeal,
 } from '../src/index.ts';
@@ -140,5 +141,32 @@ describe('periods', () => {
       eq([from.getDate(), from.getHours()], [1, 0]);
       eq([to.getDate(), to.getHours(), to.getMinutes()], [3, 23, 59]);
     }
+  });
+});
+
+describe('how positions were closed, and sorting them', () => {
+  const closed = (id: number, symbol: string, time: number, profit: number, reason?: number) => [
+    deal({ ticket: id * 10, type: 0, entry: 0, position_id: id, volume: 0.1, price: 1, symbol, time: time - 50 }),
+    deal({ ticket: id * 10 + 1, type: 1, entry: 1, position_id: id, volume: 0.1, price: 1.1, symbol, time, profit, ...(reason === undefined ? {} : { reason }) }),
+  ];
+
+  it('says whether stop loss, take profit or a stop out closed it', () => {
+    const by = (reason?: number) => closedPositions(closed(1, 'EURUSD', 100, 1, reason))[0]?.closedBy;
+    eq(by(4), 'sl');
+    eq(by(5), 'tp');
+    eq(by(6), 'so');
+    eq(by(0), undefined);
+    eq(by(), undefined); // a gateway that does not report reasons
+  });
+
+  it('sorts by time, symbol, profit and ticket, and turns the order round', () => {
+    const list = closedPositions([...closed(1, 'USDJPY', 300, -5), ...closed(2, 'EURUSD', 100, 20), ...closed(3, 'EURUSD', 200, 0)]);
+    const ids = (by: 'time' | 'symbol' | 'profit' | 'ticket', reversed = false) => sortClosedPositions(list, by, reversed).map((p) => p.positionId);
+    eq(ids('time'), [1, 3, 2]);
+    eq(ids('symbol'), [3, 2, 1]);
+    eq(ids('profit'), [2, 3, 1]);
+    eq(ids('ticket'), [3, 2, 1]);
+    eq(ids('profit', true), [1, 3, 2]);
+    eq(list.map((p) => p.positionId), [1, 3, 2]); // the list itself is left alone
   });
 });

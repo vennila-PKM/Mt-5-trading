@@ -116,10 +116,11 @@ export interface Viewport {
   offset: number;
 }
 
-export function clampViewport(v: Viewport, barCount: number): Viewport {
+/** @param future how many bars the view may be scrolled past the newest, for lines that reach beyond it. */
+export function clampViewport(v: Viewport, barCount: number, future = 0): Viewport {
   const spacing = Math.min(MAX_BAR_SPACING, Math.max(MIN_BAR_SPACING, v.spacing));
   const maxOffset = Math.max(0, barCount - 5);
-  return { spacing, offset: Math.min(maxOffset, Math.max(0, v.offset)) };
+  return { spacing, offset: Math.min(maxOffset, Math.max(0 - future, v.offset)) };
 }
 
 /** Centre x of bar `index` (0 = oldest) in a chart area `width` pixels wide. */
@@ -148,13 +149,29 @@ function barAtXUnclamped(x: number, barCount: number, v: Viewport, width: number
 }
 
 /** Zoom around the right edge, keeping the newest visible bar in place. */
-export function zoom(v: Viewport, factor: number, barCount: number): Viewport {
-  return clampViewport({ spacing: v.spacing * factor, offset: v.offset }, barCount);
+export function zoom(v: Viewport, factor: number, barCount: number, future = 0): Viewport {
+  return clampViewport({ spacing: v.spacing * factor, offset: v.offset }, barCount, future);
 }
 
 /** Scroll by a finger movement of dx pixels (right = back in time). */
-export function pan(v: Viewport, dx: number, barCount: number): Viewport {
-  return clampViewport({ spacing: v.spacing, offset: v.offset + dx / v.spacing }, barCount);
+export function pan(v: Viewport, dx: number, barCount: number, future = 0): Viewport {
+  return clampViewport({ spacing: v.spacing, offset: v.offset + dx / v.spacing }, barCount, future);
+}
+
+/**
+ * Bars at which a new period starts: a day on intraday charts, a month on daily ones, a year on
+ * longer ones, as MT5's period separators.
+ */
+export function periodStarts(bars: readonly ChartBar[], start: number, end: number, tf: TimeframeId): number[] {
+  const minutes = timeframeMinutes(tf);
+  const period = (time: number) => {
+    const d = new Date(time * 1000);
+    if (minutes < 1440) return Math.floor(time / 86400);
+    return minutes === 1440 ? d.getUTCFullYear() * 12 + d.getUTCMonth() : d.getUTCFullYear();
+  };
+  const out: number[] = [];
+  for (let i = Math.max(1, start); i < end; i++) if (period(bars[i]!.time) !== period(bars[i - 1]!.time)) out.push(i);
+  return out;
 }
 
 // -- price axis ------------------------------------------------------------------------------

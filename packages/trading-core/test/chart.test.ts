@@ -12,6 +12,7 @@ import {
   mergeNewest,
   niceTicks,
   pan,
+  periodStarts,
   priceRange,
   priceToY,
   RIGHT_MARGIN_BARS,
@@ -173,4 +174,26 @@ describe('hasHoles', () => {
     eq(hasHoles(at(Date.UTC(2026, 0, 1) / 1000, Date.UTC(2026, 1, 1) / 1000, Date.UTC(2026, 2, 1) / 1000), 'MN1'), false);
   });
   it('has none in an empty list', () => eq(hasHoles([], 'M1'), false));
+});
+
+describe('scrolling past the newest bar', () => {
+  it('is possible only as far as asked for', () => {
+    eq(pan({ spacing: 10, offset: 0 }, -500, 100).offset, 0);
+    eq(pan({ spacing: 10, offset: 0 }, -500, 100, 26).offset, -26);
+    eq(pan({ spacing: 10, offset: 0 }, -50, 100, 26).offset, -5);
+  });
+});
+
+describe('periodStarts', () => {
+  const series = (times: number[]) => times.map((t) => bar(t, 1, 1, 1, 1));
+  it('marks new days on intraday charts', () => {
+    const day = Date.UTC(2026, 11, 10) / 1000;
+    eq(periodStarts(series([day - 7200, day - 3600, day, day + 3600]), 0, 4, 'H1'), [2]);
+    eq(periodStarts(series([day - 7200, day - 3600, day, day + 3600]), 3, 4, 'H1'), []);
+  });
+  it('marks months on daily charts and years on longer ones', () => {
+    const days = [Date.UTC(2026, 10, 30), Date.UTC(2026, 11, 1), Date.UTC(2026, 11, 2), Date.UTC(2027, 0, 1)].map((t) => t / 1000);
+    eq(periodStarts(series(days), 0, 4, 'D1'), [1, 3]);
+    eq(periodStarts(series(days), 0, 4, 'W1'), [3]);
+  });
 });
